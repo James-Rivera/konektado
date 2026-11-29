@@ -104,6 +104,21 @@ export default function ProfileSettingsScreen() {
           />
         </SettingsSection>
 
+        <SettingsSection title="Legal">
+          <SettingsRow
+            icon="description"
+            title="Terms of Service"
+            subtitle="Rules for using the Konektado pilot"
+            onPress={() => router.push('/terms')}
+          />
+          <SettingsRow
+            icon="privacy-tip"
+            title="Privacy Policy"
+            subtitle="How Konektado handles your information"
+            onPress={() => router.push('/privacy')}
+          />
+        </SettingsSection>
+
         <SettingsSection title="Session">
           <SettingsRow
             danger

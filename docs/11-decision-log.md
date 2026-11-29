@@ -2,6 +2,10 @@
 
 This file records project decisions that affect scope, architecture, and implementation.
 
+## Pilot policies (2026-11-29)
+
+DEC-153: Publish readable Terms of Service and Privacy Policy at `/terms` and `/privacy`, reachable from signup, profile review, verification, and Profile settings. The pilot is jointly operated by the capstone team and Barangay San Pedro for San Pedro residents aged 18 or older, with jamescarlorivera52@gmail.com as the contact. Use a one-year verification-file retention period from approval, final rejection, or withdrawal, or account/pilot closure for a pending request. The capstone custodian handles deletion with barangay oversight. The user authorized publication while the operating deletion and backup procedure remains unconfirmed. No database deletion automation is part of this release.
+
 ## Panel review privacy and expiry (2026-11-19)
 
 DEC-152: Show review authors by role and remove account and job attribution from public reviews and reporter responses. Retain the original evidence for staff and the author's own submitted review. Expire only open dated requests with no worker message after the scheduled day in Philippine time. Send one in-app notice, keep job and chat history, and register the database schedule only during an approved rollout. [Panel contract](24-panel-updates.md)

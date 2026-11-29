@@ -67,6 +67,7 @@ function RootNavigator() {
   const router = useRouter();
   const rootNavigationState = useRootNavigationState();
   const segments = useSegments();
+  const isPolicyRoute = segments[0] === "terms" || segments[0] === "privacy";
   const {
     loading,
     unavailable,
@@ -89,7 +90,7 @@ function RootNavigator() {
 
   useEffect(() => {
     if (!rootNavigationState?.key) return;
-    if (loading || (unavailable && !needsPasswordRecovery && !needsSignupPassword)) return;
+    if (isPolicyRoute || loading || (unavailable && !needsPasswordRecovery && !needsSignupPassword)) return;
 
     const routeSegments = [...segments] as string[];
     const activeGroup = routeSegments[0];
@@ -182,6 +183,7 @@ function RootNavigator() {
     authenticated,
     unavailable,
     isAdmin,
+    isPolicyRoute,
     loading,
     needsPasswordRecovery,
     needsProfile,
@@ -192,11 +194,11 @@ function RootNavigator() {
     segments,
   ]);
 
-  if (loading && (!hasResolvedInitialStatus || unavailable || (accountKey !== (user ? `${user.id}:${accountVersion}` : null)))) {
+  if (!isPolicyRoute && loading && (!hasResolvedInitialStatus || unavailable || (accountKey !== (user ? `${user.id}:${accountVersion}` : null)))) {
     return <AppSplashScreen />;
   }
 
-  if (unavailable && !needsPasswordRecovery && !needsSignupPassword) {
+  if (!isPolicyRoute && unavailable && !needsPasswordRecovery && !needsSignupPassword) {
     return <RecoveryScreen retry={refresh} />;
   }
 

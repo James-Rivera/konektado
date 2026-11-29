@@ -14,6 +14,7 @@ import {
   accountFlowStyles,
 } from '@/components/onboarding/AccountFlowUI';
 import { OtpCodeInput } from '@/components/onboarding/FigmaOnboarding';
+import { PolicyLinks } from '@/components/PolicyLinks';
 import { PHONE_AUTH_ENABLED } from '@/constants/auth-config';
 import {
   ACCOUNT_EXISTS_PHONE_SIGNUP_MESSAGE,
@@ -292,11 +293,7 @@ export default function RegisterScreen() {
         </>
       ) : null}
 
-      <Text style={accountFlowStyles.legal}>
-        By continuing, you agree to our{' '}
-        <Text style={accountFlowStyles.legalStrong}>Terms of Service</Text> and{' '}
-        <Text style={accountFlowStyles.legalStrong}>Privacy Policy</Text>.
-      </Text>
+      <PolicyLinks />
     </AccountFlowFrame>
   );
 

@@ -43,11 +43,11 @@ Failure states:
 
 Joining and barangay verification are one continuous flow with a four-phase progress bar: account, profile, identity, review.
 
-1. Account: Welcome, role, Create your Account, code, Create a password.
-2. Profile: Your details (legal name and birthday, which must match the document), location, services, and Review your profile with explicit, un-ticked consent. Continue saves the profile and completes onboarding.
-3. Identity: Verify your identity (requirements plus a private-documents notice), Confirm details and contact number, SMS code (skipped when the number is the one already confirmed at mobile signup), scan the Barangay Certificate (default; "Use a different ID type" opens National ID, Driver's License, or Passport), selfie, then Review and submit. "Do this later" on the first identity screen skips to step 5.
+1. Account: Welcome, role, Create your Account, code, Create a password. The create-account screen opens the Terms of Service and Privacy Policy before signup.
+2. Profile: Your details (legal name and birthday, which must match the document), location, services, and Review your profile. Residents can read both policies and must tick an initially unchecked box to agree to the Terms of Service and acknowledge the Privacy Policy. Continue saves the profile and completes onboarding.
+3. Identity: Verify your identity (requirements, a private-documents notice, and a Privacy Policy link), Confirm details and contact number, SMS code (skipped when the number is the one already confirmed at mobile signup), scan the Barangay Certificate (default; "Use a different ID type" opens National ID, Driver's License, or Passport), selfie, then Review and submit. "Do this later" on the first identity screen skips to step 5.
 4. Submitted for review: shows the real status (details confirmed, documents submitted, barangay review in progress, approval pending). It does not simulate automated ID reading, authenticity checks, selfie matching, or instant approval, because barangay staff review every request by hand (DEC-125).
-5. You're all set, then Home in browse-only mode.
+5. You're all set, then Home in browse-only mode. Both policies remain available in Profile settings.
 
 Rules:
 

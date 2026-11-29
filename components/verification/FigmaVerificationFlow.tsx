@@ -8,6 +8,7 @@ import { ActivityIndicator, Image, ImageBackground, Pressable, ScrollView, Style
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { KonektadoWordmark } from '@/components/KonektadoWordmark';
+import { PolicyLinks } from '@/components/PolicyLinks';
 import { Skeleton } from '@/components/Skeleton';
 import { color, radius } from '@/constants/theme';
 import type { LegalNameEditPolicy } from '@/types/legal-name.types';
@@ -617,8 +618,9 @@ function PreflightScreen() {
         {/* Data Privacy Act notice: shown before any ID photo is collected. */}
         <InfoNote
           icon="lock-outline"
-          text="Your documents are private. Only authorized barangay staff see them, and only to verify you. They never appear on your public profile."
+          text="Your documents are private. Authorized barangay reviewers use them to verify you. They never appear on your public profile."
         />
+        <PolicyLinks privacyOnly />
       </View>
     </>
   );

@@ -10,6 +10,7 @@ import {
     ReviewField,
     onboardingColors,
 } from '@/components/onboarding/FigmaOnboarding';
+import { PolicyLinks } from '@/components/PolicyLinks';
 import { getDisplayLabelForOfferedDeliveryMode } from '@/constants/service-taxonomy';
 
 import { useOnboarding } from './onboarding-context';
@@ -97,13 +98,14 @@ export default function ReviewStep() {
         </View>
 
         <View style={styles.checks}>
+          <PolicyLinks />
           <CheckRow
             checked={acceptedTerms}
             onPress={() => {
               setAcceptedTerms((value) => !value);
               if (confirmationError) setConfirmationError(null);
             }}>
-            I agree to the Terms of Use and Privacy Policy
+            I agree to the Terms of Service and acknowledge the Privacy Policy
           </CheckRow>
           <CheckRow
             checked={confirmedInfo}

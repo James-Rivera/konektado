@@ -12,6 +12,14 @@ Observed pre-deployment results: the 306 application tests, 16 release guards, l
 
 `home-feed-simplification`, `stabilize-marketplace-security` and `simplify-onboarding-services` disable Git-triggered Vercel deployment in `vercel.json`, matching the existing review-branch guards. A later approved push can run quality checks without automatically building/deploying the app. This does not disable normal `main` deployment; merging or pushing to the production branch still requires the coordinated deployment approval. The prepared database order and remaining checks are recorded in [security stabilization](22-security-stabilization.md).
 
+## Pilot policies release (2026-11-29)
+
+The user authorized pushing the Terms of Service and Privacy Policy to the live web app. The release checkout starts at `cdbeeab771f4ae16459c3a62b298be7339630f16`, the prior READY production deployment `dpl_A47sY2Kr9sXJ8EyDCupMoJ6m8cuT`. Release only the policy screens, their signup/review/verification/settings links, public route access, and related documentation. The app project is `prj_D6ULsLK7sHN55AKJydvVOxEKcOJo`, with public app domain `demo.konektado.app`.
+
+The one-year verification-file deletion commitment is published under the user-approved pilot policy. The custodian, deletion log, oversight, and backup-expiry procedure still require operational setup. This frontend release adds neither deletion automation nor durable policy-acceptance records. Android installations need a new APK build to receive the bundled screens and links. No new APK build was requested in this release.
+
+Local release validation passed lint, application TypeScript, all 329 tests, and static web export. The exported release passed signed-out direct policy access, signup-to-policy navigation, Back with the entered email preserved, keyboard-shortened viewport checks, and horizontal-width checks at 360 × 800, 390 × 844, and 430 × 932. These checks used local exported files and made no registration requests.
+
 ## Approved main/demo release (2026-11-15)
 
 After staging provisioning was blocked by the free-project limit, the user approved a coordinated main/demo release: commit the remaining release tooling separately, make and verify private database and Storage backups, apply the two pending November migrations in order, then push to `main`, monitor the Git-triggered Vercel deployment, and smoke-test it. This approval does not authorize resetting data, seeding, deleting projects, changing plans, or submitting Android builds to a store. Staging provisioning remains pending, and the staging-only workflow guards remain in force.

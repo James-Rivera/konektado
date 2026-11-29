@@ -47,7 +47,7 @@ export default function OnboardingLayout() {
     );
   }
 
-  if (!status.needsRole && !status.needsProfile && !isPostProfileRoute) {
+  if (routeSegments[0] === '(onboarding)' && !status.needsRole && !status.needsProfile && !isPostProfileRoute) {
     return <Redirect href="/(tabs)" />;
   }
 
