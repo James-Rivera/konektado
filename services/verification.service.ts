@@ -11,7 +11,6 @@ import type {
   CreatedVerificationRequest,
   ContactOtpSendResult,
   VerificationIdType,
-  VerificationPrefill,
   VerificationStatus,
   VerificationSummary,
 } from '@/types/verification.types';
@@ -39,19 +38,13 @@ type ProfileRow = {
   verified_at?: string | null;
 };
 
-type PreferencesRow = {
-  custom_needed_services: string[] | null;
-  custom_offered_services: string[] | null;
-  needed_services: string[] | null;
-  offered_services: string[] | null;
-};
-
 type VerificationRow = {
   id: string;
   status: VerificationStatus;
   notes: string | null;
   reviewer_note: string | null;
   created_at: string;
+  reviewed_at: string | null;
   updated_at: string;
 };
 
@@ -59,18 +52,14 @@ function compactText(value: string | null | undefined) {
   return value?.trim() ?? '';
 }
 
-function compactValues(values: (string | null | undefined)[]) {
-  return Array.from(new Set(values.map(compactText).filter(Boolean)));
-}
-
 function mapVerification(row: VerificationRow): VerificationSummary {
   return {
     id: row.id,
     idType: getVerificationIdTypeFromNotes(row.notes),
     status: row.status,
-    notes: row.notes,
     reviewerNote: row.reviewer_note,
     createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
     updatedAt: row.updated_at,
   };
 }
@@ -243,103 +232,29 @@ async function getCurrentUser() {
  * have never submitted one. Used by the shared profile context so every gated
  * screen can tell "not started" apart from "waiting on barangay review".
  */
-export async function getLatestVerificationStatus(
+export async function getVerificationHistory(
   userId: string,
-): Promise<ServiceResult<VerificationStatus | null>> {
+): Promise<ServiceResult<VerificationSummary[]>> {
   const { data, error } = await supabase
     .from('verifications')
-    .select('status')
+    .select('id, status, notes, reviewer_note, created_at, reviewed_at, updated_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle<{ status: VerificationStatus }>();
+    .order('id', { ascending: false })
+    .returns<VerificationRow[]>();
 
   if (error) return { data: null, error: error.message };
-  return { data: data?.status ?? null, error: null };
-}
 
-export async function getMyVerificationPrefill(): Promise<ServiceResult<VerificationPrefill>> {
-  const { user, error: userError } = await getCurrentUser();
+  const history = (data ?? []).map(mapVerification);
+  const readiness = await Promise.all(history.filter((request) => request.status === 'pending').map(async (request) => {
+    const result = await supabase.rpc('is_verification_request_ready', { p_request_id: request.id });
+    if (!result.error) request.uploadComplete = result.data === true;
+    return result.error;
+  }));
+  const readinessError = readiness.find(Boolean);
+  if (readinessError) return { data: null, error: readinessError.message };
 
-  if (userError || !user) {
-    return { data: null, error: userError ?? 'Please sign in again to continue.' };
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('birthdate, email, first_name, last_name, full_name, phone, street_address, city, barangay, verified_at, barangay_verified_at')
-    .eq('id', user.id)
-    .maybeSingle<ProfileRow>();
-
-  if (profileError) {
-    return { data: null, error: profileError.message };
-  }
-
-  const { data: preferences } = await supabase
-    .from('user_preferences')
-    .select('offered_services, needed_services, custom_offered_services, custom_needed_services')
-    .eq('user_id', user.id)
-    .maybeSingle<PreferencesRow>();
-
-  const { data: providerProfile } = await supabase
-    .from('provider_profiles')
-    .select('service_type')
-    .eq('user_id', user.id)
-    .maybeSingle<{ service_type: string | null }>();
-
-  const { data: latestRequest, error: latestError } = await supabase
-    .from('verifications')
-    .select('id, status, notes, reviewer_note, created_at, updated_at')
-    .eq('user_id', user.id)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle<VerificationRow>();
-
-  if (latestError) {
-    return { data: null, error: latestError.message };
-  }
-
-  let uploadComplete: boolean | undefined;
-  if (latestRequest?.status === 'pending') {
-    const { data: ready, error: readyError } = await supabase.rpc(
-      'is_verification_request_ready',
-      { p_request_id: latestRequest.id },
-    );
-    if (readyError) return { data: null, error: readyError.message };
-    uploadComplete = ready === true;
-  }
-
-  const fallbackNameParts = compactText(profile?.full_name).split(' ').filter(Boolean);
-  const servicesOrPurpose = compactValues([
-    ...(preferences?.offered_services ?? []),
-    ...(preferences?.custom_offered_services ?? []),
-    ...(preferences?.needed_services ?? []),
-    ...(preferences?.custom_needed_services ?? []),
-    providerProfile?.service_type,
-  ]).join(', ');
-
-  return {
-    data: {
-      birthdate: profile?.birthdate ?? '',
-      email: profile?.email ?? user.email ?? null,
-      firstName: profile?.first_name ?? fallbackNameParts[0] ?? '',
-      lastName: profile?.last_name ?? fallbackNameParts.slice(1).join(' '),
-      phone: profile?.phone ?? '',
-      streetAddress: profile?.street_address ?? '',
-      city: profile?.city ?? 'Santo Tomas',
-      barangay: profile?.barangay ?? 'San Pedro',
-      servicesOrPurpose,
-      legalNameEdit: getLegalNameEditPolicy({
-        isVerified: Boolean(profile?.barangay_verified_at || profile?.verified_at),
-        reviewerNote: latestRequest?.reviewer_note ?? null,
-        status: latestRequest?.status ?? null,
-      }),
-      latestRequest: latestRequest
-        ? { ...mapVerification(latestRequest), uploadComplete }
-        : null,
-    },
-    error: null,
-  };
+  return { data: history, error: null };
 }
 
 /** A resident can restart a request whose document upload never finished. */
@@ -461,9 +376,11 @@ export async function createVerificationRequest(
       .maybeSingle<ProfileRow>(),
     supabase
       .from('verifications')
-      .select('id, status, notes, reviewer_note, created_at, updated_at')
+      .select('id, status, notes, reviewer_note, created_at, reviewed_at, updated_at')
+      .in('status', ['approved', 'pending', 'rejected', 'needs_more_info'])
       .eq('user_id', user.id)
       .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
       .limit(1)
       .maybeSingle<VerificationRow>(),
   ]);
@@ -480,7 +397,7 @@ export async function createVerificationRequest(
     return { data: null, error: 'You already have a pending verification request.' };
   }
 
-  if (latestRequest?.status === 'approved') {
+  if (profile?.barangay_verified_at || profile?.verified_at || latestRequest?.status === 'approved') {
     return { data: null, error: 'Your profile is already barangay verified. Request a name correction if your verified name is wrong.' };
   }
 

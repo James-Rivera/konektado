@@ -39,6 +39,8 @@ import {
 } from '@/constants/service-taxonomy';
 import { color, space, typography } from '@/constants/theme';
 import { useProfile } from '@/hooks/use-profile';
+import type { ResidentVerificationState } from '@/types/verification.types';
+import { getVerificationReturnMessage } from '@/utils/resident-verification';
 import { useDiscoverySession } from '@/hooks/use-discovery-session';
 import { useVerificationGate } from '@/hooks/use-verification-gate';
 import { useSavedPosts } from '@/hooks/use-saved-posts';
@@ -310,7 +312,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { showErrorToast, showSuccessToast } = useFeedback();
   const isFocused = useIsFocused();
-  const { profile, loading: profileLoading, preferences, version } = useProfile();
+  const { profile, loading: profileLoading, preferences, verification, version } = useProfile();
   const { isPending, isSaved, refreshSavedPosts, toggleSaved } = useSavedPosts();
   const topInset = useSafeTopInset();
   const { requireVerified } = useVerificationGate();
@@ -363,7 +365,7 @@ export default function HomeScreen() {
       setProfileCompletionStatus(null);
     };
 
-    getMyProfileCompletion()
+    getMyProfileCompletion({ includeVerification: false })
       .then((result) => {
         if (!active) return;
         if (result.error) {
@@ -546,13 +548,15 @@ export default function HomeScreen() {
         optionalSetupDismissed,
         preferences,
         selectedFilter,
+        verification,
       }),
-    [profileCompletionStatus, optionalSetupDismissed, preferences, profile?.active_role, selectedFilter],
+    [profileCompletionStatus, optionalSetupDismissed, preferences, profile?.active_role, selectedFilter, verification],
   );
   const needsProfileSetup = Boolean(setupNudge);
   // Gated on the first check only. Background refreshes no longer toggle this,
   // so the prompt stays mounted instead of blinking on every app foreground.
-  const shouldShowSetupPrompt = hasLoadedSetupStatus && needsProfileSetup;
+  const shouldShowSetupPrompt = needsProfileSetup &&
+    (setupNudge?.action.kind === 'open_verification' || hasLoadedSetupStatus);
 
   /*
    * Header scroll model. The blue band is NOT sticky: it moves 1:1 with the
@@ -947,13 +951,42 @@ function getHomeSetupNudge({
   optionalSetupDismissed,
   preferences,
   selectedFilter,
+  verification,
 }: {
   activeRole?: string | null;
   completion: ProfileCompletionStatus | null;
   optionalSetupDismissed: boolean;
   preferences: UserPreferences | null;
   selectedFilter: HomeFilter;
+  verification: ResidentVerificationState | null;
 }): HomeSetupNudgeModel | null {
+  if (verification?.status === 'not_started' || verification?.status === 'incomplete') {
+    return {
+      action: fallbackVerificationAction(),
+      actionLabel: verification.status === 'incomplete' ? 'Complete verification' : 'Start verification',
+      title: 'Verify your barangay identity',
+      body: 'Verification helps unlock posting, messaging, saving, and reviews.',
+    };
+  }
+
+  if (verification?.status === 'pending') {
+    return {
+      action: fallbackVerificationAction(),
+      actionLabel: 'View status',
+      title: 'Verification pending',
+      body: 'Your barangay verification is under review.',
+    };
+  }
+
+  if (verification?.status === 'needs_more_info' || verification?.status === 'rejected') {
+    return {
+      action: fallbackVerificationAction(),
+      actionLabel: 'Review verification',
+      title: 'Verification needs attention',
+      body: getVerificationReturnMessage(verification.status, verification.currentRequest?.reviewerNote),
+    };
+  }
+
   if (!completion) return null;
 
   if (!completion.coreComplete) {
@@ -962,33 +995,6 @@ function getHomeSetupNudge({
       actionLabel: 'Continue setup',
       title: 'Finish your Core Profile',
       body: 'Add your basic details so neighbors know who they are connecting with.',
-    };
-  }
-
-  if (completion.verification.status === 'unverified') {
-    return {
-      action: completion.verification.action ?? fallbackVerificationAction(),
-      actionLabel: 'Start verification',
-      title: 'Verify your barangay identity',
-      body: 'Verification helps unlock posting, messaging, saving, and reviews.',
-    };
-  }
-
-  if (completion.verification.status === 'pending') {
-    return {
-      action: completion.verification.action ?? fallbackVerificationAction(),
-      actionLabel: 'View status',
-      title: 'Verification pending',
-      body: 'Your barangay verification is under review.',
-    };
-  }
-
-  if (completion.verification.status === 'needs_more_info' || completion.verification.status === 'rejected') {
-    return {
-      action: completion.verification.action ?? fallbackVerificationAction(),
-      actionLabel: 'Review verification',
-      title: 'Verification needs attention',
-      body: 'Review the reason and update your submission.',
     };
   }
 

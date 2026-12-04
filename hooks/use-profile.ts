@@ -5,9 +5,10 @@ import { AppState } from 'react-native';
 
 import { getMyUserPreferences } from '@/services/onboarding.service';
 import { getSessionUser } from '@/services/session.service';
-import { getLatestVerificationStatus } from '@/services/verification.service';
+import { getVerificationHistory } from '@/services/verification.service';
 import type { UserPreferences } from '@/types/onboarding.types';
-import type { VerificationStatus } from '@/types/verification.types';
+import type { ResidentVerificationState, VerificationStatus, VerificationSummary } from '@/types/verification.types';
+import { resolveResidentVerification } from '@/utils/resident-verification';
 import { supabase } from '@/utils/supabase';
 
 type ProfileRealtimeChannel = ReturnType<typeof supabase.channel>;
@@ -101,6 +102,8 @@ type ProfileContextValue = {
   profile: ProfileRecord | null;
   refresh: () => Promise<void>;
   user: User | null;
+  verification: ResidentVerificationState | null;
+  verificationError: string | null;
   version: number;
 };
 
@@ -114,7 +117,11 @@ type LoadOptions = {
 export function ProfileProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
-  const [latestVerificationStatus, setLatestVerificationStatus] = useState<VerificationStatus | null>(null);
+  const [verificationHistory, setVerificationHistory] = useState<{
+    userId: string;
+    requests: VerificationSummary[];
+  } | null>(null);
+  const [verificationError, setVerificationError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -169,7 +176,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
             setUser(null);
             setProfile(null);
             setPreferences(null);
-            setLatestVerificationStatus(null);
+            setVerificationHistory(null);
+            setVerificationError(null);
             setError(null);
             return;
           }
@@ -179,7 +187,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
             setAccountVersion((current) => current + 1);
             setProfile(null);
             setPreferences(null);
-            setLatestVerificationStatus(null);
+            setVerificationHistory(null);
+            setVerificationError(null);
             setDataReady(false);
           }
           setAuthenticated(true);
@@ -205,7 +214,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
               .eq('user_id', sessionUser.id)
               .maybeSingle(),
             getMyUserPreferences(),
-            getLatestVerificationStatus(sessionUser.id),
+            getVerificationHistory(sessionUser.id),
           ]);
 
           if (!activeRef.current || generation !== generationRef.current) continue;
@@ -236,7 +245,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           setError(null);
           // Keep the last known status on a failed read rather than flashing a
           // pending resident back to "unverified".
-          if (!verificationResult.error) setLatestVerificationStatus(verificationResult.data);
+          if (verificationResult.data) {
+            setVerificationHistory({ userId: sessionUser.id, requests: verificationResult.data });
+          }
+          setVerificationError(verificationResult.error);
         } while (pendingLoadRef.current && activeRef.current);
       } catch (loadError) {
         if (!activeRef.current || generation !== generationRef.current) return;
@@ -284,7 +296,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         accountRef.current = session?.user?.id ?? null;
         setProfile(null);
         setPreferences(null);
-        setLatestVerificationStatus(null);
+        setVerificationHistory(null);
+        setVerificationError(null);
         setDataReady(false);
         setUser(session?.user ?? null);
         setAuthenticated(Boolean(session?.user));
@@ -437,6 +450,15 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh, user?.id]);
 
+  const verification = useMemo(() => {
+    if (!user || profile?.id !== user.id || verificationHistory?.userId !== user.id) return null;
+    return resolveResidentVerification(verificationHistory.requests, profile);
+  }, [profile, user, verificationHistory]);
+
+  const latestVerificationStatus = verification?.status === 'incomplete'
+    ? null
+    : verification?.currentRequest?.status ?? null;
+
   const value = useMemo(
     () => ({
       authenticated,
@@ -449,9 +471,11 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       profile,
       refresh,
       user,
+      verification,
+      verificationError,
       version,
     }),
-    [authenticated, accountVersion, dataReady, error, latestVerificationStatus, loading, preferences, profile, refresh, user, version],
+    [authenticated, accountVersion, dataReady, error, latestVerificationStatus, loading, preferences, profile, refresh, user, verification, verificationError, version],
   );
 
   // `value` carries `refresh`, a useCallback that reads activeRef/inFlightRef/

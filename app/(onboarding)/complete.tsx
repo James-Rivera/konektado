@@ -1,19 +1,18 @@
 import { Image } from 'expo-image';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { color } from '@/constants/theme';
+import { useProfile } from '@/hooks/use-profile';
 import { useProfileStatus } from '@/hooks/use-profile-status';
 
 /**
  * You're all set! (Figma 1501:3503). The last screen of joining.
  *
- * Reached two ways: after submitting verification (the request is now waiting
- * on barangay staff) or via "Do this later" (`?verification=later`). Either way
- * the resident enters Home in browse-only mode, and the copy says which one
- * applies so nobody is surprised when messaging is still locked.
+ * The verification label follows the resident's saved request, including when
+ * the resident returns to finish onboarding.
  *
  * The scene and confetti are the Figma vectors, bundled as SVG assets and
  * rendered with expo-image, so they scale to any width.
@@ -21,9 +20,12 @@ import { useProfileStatus } from '@/hooks/use-profile-status';
 export default function OnboardingCompleteScreen() {
   const router = useRouter();
   const status = useProfileStatus();
-  const params = useLocalSearchParams<{ verification?: string | string[] }>();
-  const verificationParam = Array.isArray(params.verification) ? params.verification[0] : params.verification;
-  const deferredVerification = verificationParam === 'later';
+  const { verification } = useProfile();
+  const deferredVerification = verification?.status === 'not_started' || verification?.status === 'incomplete';
+  const verificationLabel = verification?.status === 'pending' ? 'Verification under review'
+    : verification?.status === 'verified' ? 'Identity verified'
+    : verification?.status === 'rejected' || verification?.status === 'needs_more_info' ? 'Verification needs attention'
+    : null;
   const canStart =
     !status.loading && status.authenticated && !status.needsRole && !status.needsProfile;
 
@@ -57,10 +59,10 @@ export default function OnboardingCompleteScreen() {
                 ? 'Browse jobs and services now. Verify anytime from your Profile to message, post, and save.'
                 : 'Let’s build a more connected community'}
             </Text>
-            {!deferredVerification ? (
+            {verificationLabel ? (
               <View style={styles.statusPill}>
                 <View style={styles.statusDot} />
-                <Text style={styles.statusText}>Verification under review</Text>
+                <Text style={styles.statusText}>{verificationLabel}</Text>
               </View>
             ) : null}
           </View>

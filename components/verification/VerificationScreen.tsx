@@ -1,6 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   FigmaVerificationFlow,
@@ -11,25 +11,20 @@ import {
 import {
   cancelIncompleteVerificationRequest,
   createVerificationRequest,
-  getMyVerificationPrefill,
   sendContactVerificationCode,
   verifyContactVerificationCode,
 } from '@/services/verification.service';
+import { useProfile } from '@/hooks/use-profile';
 import type { VerificationUpload } from '@/types/onboarding.types';
 import type {
   ContactOtpDeliveryStatus,
   ContactOtpStatusType,
   CreateVerificationRequestInput,
   VerificationIdType,
-  VerificationStatus,
 } from '@/types/verification.types';
-import type { LegalNameEditPolicy } from '@/types/legal-name.types';
-import {
-  getLegalNameEditPolicy,
-  isNameMismatchCorrectionReason,
-  NAME_CORRECTION_MESSAGE,
-} from '@/utils/verified-name-policy';
+import { getLegalNameEditPolicy } from '@/utils/verified-name-policy';
 import { showAlert } from '@/utils/alert';
+import { getSavedVerificationStep, resolveResidentVerification } from '@/utils/resident-verification';
 
 type VerificationFormState = CreateVerificationRequestInput;
 
@@ -56,10 +51,66 @@ const emptyForm: VerificationFormState = {
  * "Do this later", and finishes on the all-set screen instead of Home.
  */
 export function VerificationScreen({ mode = 'standalone' }: { mode?: VerificationFlowMode }) {
+  const profileState = useProfile();
+  return <VerificationController key={profileState.user?.id} mode={mode} profileState={profileState} />;
+}
+
+function VerificationController({
+  mode,
+  profileState,
+}: {
+  mode: VerificationFlowMode;
+  profileState: ReturnType<typeof useProfile>;
+}) {
   const router = useRouter();
   const isOnboarding = mode === 'onboarding';
-  const [step, setStep] = useState<VerificationFlowStep>(isOnboarding ? 'preflight' : 'intro');
-  const [form, setForm] = useState<VerificationFormState>(emptyForm);
+  const { error: profileError, loading, preferences, profile, refresh, user, verification, verificationError } = profileState;
+  const [formStep, setStep] = useState<VerificationFlowStep>(isOnboarding ? 'preflight' : 'intro');
+  const [formDraft, setFormDraft] = useState<VerificationFormState | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [editingRequestId, setEditingRequestId] = useState<string | null>(null);
+  const [submittedRequestId, setSubmittedRequestId] = useState<string | null>(null);
+  const flowBusyRef = useRef(false);
+  const phoneRevisionRef = useRef(0);
+  const currentRequest = verification?.currentRequest;
+  const savedStep = getSavedVerificationStep({ verification, editingRequestId, submittedRequestId });
+  const step = savedStep ?? formStep;
+  const rejectedReason = verification?.status === 'incomplete'
+    ? 'Your documents did not finish uploading. Start again to submit a complete request.'
+    : currentRequest?.reviewerNote;
+  const loadingPrefill = loading || retrying;
+  const loadError = !loadingPrefill && !savedStep && (!verification || verificationError)
+    ? verificationError || profileError || 'Could not load your verification details.'
+    : null;
+  const legalNameEdit = getLegalNameEditPolicy({
+    isVerified: verification?.status === 'verified',
+    reviewerNote: currentRequest?.reviewerNote,
+    status: currentRequest?.status,
+  });
+  const nameParts = profile?.full_name?.trim().split(/\s+/) ?? [];
+  const prefill = {
+    ...emptyForm,
+    barangay: profile?.barangay ?? emptyForm.barangay,
+    birthdate: profile?.birthdate ?? '',
+    city: profile?.city ?? emptyForm.city,
+    email: profile?.email ?? user?.email ?? null,
+    firstName: profile?.first_name ?? nameParts[0] ?? '',
+    idType: currentRequest?.idType ?? emptyForm.idType,
+    lastName: profile?.last_name ?? nameParts.slice(1).join(' '),
+    phone: profile?.phone ?? '',
+    servicesOrPurpose: Array.from(new Set([
+      ...(preferences?.offeredServices ?? []),
+      ...(preferences?.customOfferedServices ?? []),
+      ...(preferences?.neededServices ?? []),
+      ...(preferences?.customNeededServices ?? []),
+      profile?.service_type,
+    ].map((service) => service?.trim()).filter(Boolean))).join(', '),
+    streetAddress: profile?.street_address ?? '',
+  };
+  const form = formDraft ?? prefill;
+  const setForm = (update: (previous: VerificationFormState) => VerificationFormState) => {
+    setFormDraft((previous) => update(previous ?? prefill));
+  };
   const [contactCode, setContactCode] = useState('');
   const [contactSending, setContactSending] = useState(false);
   const [contactVerifying, setContactVerifying] = useState(false);
@@ -68,78 +119,11 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
   const [retryAfterSeconds, setRetryAfterSeconds] = useState(0);
   const [canVerify, setCanVerify] = useState(false);
   const [deliveryStatus, setDeliveryStatus] = useState<ContactOtpDeliveryStatus | null>(null);
-  const [loadingPrefill, setLoadingPrefill] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
-  const [rejectedReason, setRejectedReason] = useState<string | null>(null);
-  const [latestRequestStatus, setLatestRequestStatus] = useState<VerificationStatus | null>(null);
-  const [legalNameEdit, setLegalNameEdit] = useState<LegalNameEditPolicy>(
-    getLegalNameEditPolicy({ status: null }),
-  );
 
-  useEffect(() => {
-    let active = true;
-
-    getMyVerificationPrefill().then((result) => {
-      if (!active) return;
-
-      if (result.error) {
-        showAlert('Verification', result.error);
-        setLoadingPrefill(false);
-        return;
-      }
-
-      if (!result.data) {
-        showAlert('Verification', 'Could not load your verification details.');
-        setLoadingPrefill(false);
-        return;
-      }
-
-      const prefill = result.data;
-      setLegalNameEdit(prefill.legalNameEdit);
-      setLatestRequestStatus(prefill.latestRequest?.status ?? null);
-
-      setForm({
-        ...emptyForm,
-        barangay: prefill.barangay,
-        birthdate: prefill.birthdate,
-        city: prefill.city,
-        email: prefill.email,
-        firstName: prefill.firstName,
-        idType: prefill.latestRequest?.idType ?? emptyForm.idType,
-        lastName: prefill.lastName,
-        phone: prefill.phone,
-        servicesOrPurpose: prefill.servicesOrPurpose,
-        streetAddress: prefill.streetAddress,
-      });
-
-      if (prefill.latestRequest?.status === 'pending') {
-        setPendingRequestId(prefill.latestRequest.id);
-        if (prefill.latestRequest.uploadComplete === false) {
-          setRejectedReason('Your documents did not finish uploading. Start again to submit a complete request.');
-          setStep('failure');
-        } else if (isOnboarding) {
-          // Re-entering onboarding after submitting goes straight to the status.
-          setStep('submitted');
-        }
-      }
-
-      if (prefill.latestRequest?.status === 'approved') {
-        setStep('success');
-      }
-
-      if (prefill.latestRequest?.status === 'rejected' || prefill.latestRequest?.status === 'needs_more_info') {
-        setRejectedReason(getReturnedVerificationMessage(prefill.latestRequest.status, prefill.latestRequest.reviewerNote));
-        setStep('failure');
-      }
-
-      setLoadingPrefill(false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [isOnboarding]);
+  useFocusEffect(useCallback(() => {
+    void refresh();
+  }, [refresh]));
 
   useEffect(() => {
     if (retryAfterSeconds <= 0) return;
@@ -148,54 +132,6 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
     }, 1000);
     return () => clearInterval(timer);
   }, [retryAfterSeconds]);
-
-  useEffect(() => {
-    if (!pendingRequestId || step !== 'submitted') return;
-
-    let active = true;
-    const timer = setInterval(() => {
-      getMyVerificationPrefill().then((result) => {
-        if (!active || result.error || !result.data?.latestRequest) return;
-
-        const latest = result.data.latestRequest;
-        if (latest.id !== pendingRequestId) return;
-
-        if (latest.status === 'pending' && latest.uploadComplete === false) {
-          setRejectedReason('Your documents did not finish uploading. Start again to submit a complete request.');
-          setStep('failure');
-          return;
-        }
-
-        if (latest.status === 'cancelled') {
-          setPendingRequestId(null);
-          setLatestRequestStatus(latest.status);
-          setStep(isOnboarding ? 'preflight' : 'intro');
-          return;
-        }
-
-        if (latest.status === 'approved') {
-          setLatestRequestStatus(latest.status);
-          setLegalNameEdit(getLegalNameEditPolicy({ status: latest.status, isVerified: true }));
-          setStep('success');
-        }
-
-        if (latest.status === 'rejected' || latest.status === 'needs_more_info') {
-          setLatestRequestStatus(latest.status);
-          setLegalNameEdit(getLegalNameEditPolicy({
-            reviewerNote: latest.reviewerNote,
-            status: latest.status,
-          }));
-          setRejectedReason(getReturnedVerificationMessage(latest.status, latest.reviewerNote));
-          setStep('failure');
-        }
-      });
-    }, 5000);
-
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [isOnboarding, pendingRequestId, step]);
 
   const selectedFiles: SelectedVerificationFiles = useMemo(() => {
     return {
@@ -214,7 +150,8 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
         : {}),
       [field]: value,
     }));
-    if (field === 'phone') {
+    if (field === 'phone' && value !== form.phone) {
+      phoneRevisionRef.current += 1;
       setContactCode('');
       setStatusMessage(null);
       setStatusType('info');
@@ -238,9 +175,11 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
       return null;
     }
 
+    const phoneRevision = phoneRevisionRef.current;
     setContactSending(true);
     const result = await sendContactVerificationCode(form.phone);
     setContactSending(false);
+    if (phoneRevision !== phoneRevisionRef.current) return null;
     if (result.error || !result.data) {
       const message = result.error ?? 'Could not send a verification code.';
       const hasUsableChallenge = Boolean(form.contactOtpChallengeId && canVerify);
@@ -288,7 +227,7 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
       contactOtpChallengeId: result.data?.challengeId ?? null,
     }));
 
-    if (result.data.deliveryStatus === 'auth_phone_confirmed' && result.data.verified) {
+    if ((result.data.deliveryStatus === 'auth_phone_confirmed' || result.data.deliveryStatus === 'already_verified') && result.data.verified) {
       setContactCode('');
       setRetryAfterSeconds(0);
       setCanVerify(true);
@@ -344,10 +283,11 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
   };
 
   const doLater = () => {
-    router.replace({ pathname: '/(onboarding)/complete', params: { verification: 'later' } });
+    router.replace('/(onboarding)/complete');
   };
 
   const goBack = () => {
+    if (flowBusyRef.current) return;
     if (step === 'intro' || (isOnboarding && step === 'preflight')) {
       if (isOnboarding) {
         doLater();
@@ -370,7 +310,7 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
     const previousStep = getPreviousStep(step, form.idType);
     // An Auth-confirmed number never showed the code step, so back skips it.
     setStep(
-      previousStep === 'code' && deliveryStatus === 'auth_phone_confirmed'
+      previousStep === 'code' && (deliveryStatus === 'auth_phone_confirmed' || deliveryStatus === 'already_verified')
         ? 'details'
         : previousStep,
     );
@@ -486,11 +426,6 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
 
   const continueFlow = async () => {
     if (step === 'intro') {
-      if (pendingRequestId) {
-        setStep('submitted');
-        return;
-      }
-
       setStep('preflight');
       return;
     }
@@ -498,9 +433,9 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
     if (step === 'review') {
       setSubmitting(true);
       const result = await createVerificationRequest(form);
-      setSubmitting(false);
 
       if (result.error) {
+        await refresh();
         showAlert('Verification request', result.error);
         return;
       }
@@ -510,10 +445,10 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
         return;
       }
 
-      setPendingRequestId(result.data.id);
-      setLatestRequestStatus(result.data.status);
-      setLegalNameEdit(getLegalNameEditPolicy({ status: result.data.status }));
-      setStep('submitted');
+      setSubmittedRequestId(result.data.id);
+      setFormDraft(null);
+      setStep(isOnboarding ? 'preflight' : 'intro');
+      await refresh();
       return;
     }
 
@@ -575,26 +510,61 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
         setStatusType('error');
         return;
       }
+      setDeliveryStatus('already_verified');
     }
 
     setStep(getNextStep(step, form.idType));
   };
 
-  const resubmit = async () => {
-    if (submitting) return;
-    if (latestRequestStatus === 'pending' && pendingRequestId) {
-      setSubmitting(true);
-      const cancelled = await cancelIncompleteVerificationRequest(pendingRequestId);
+  const runFlowAction = async (action: () => Promise<void>) => {
+    if (flowBusyRef.current || loadingPrefill || loadError) return;
+    flowBusyRef.current = true;
+    try {
+      await action();
+    } catch {
+      showAlert('Verification', 'Could not complete this step. Please try again.');
+    } finally {
+      setContactSending(false);
+      setContactVerifying(false);
       setSubmitting(false);
+      flowBusyRef.current = false;
+    }
+  };
+
+  const resubmit = () => runFlowAction(async () => {
+    if (!verification || !currentRequest) return;
+    let nextEditingRequestId: string | null = currentRequest.id;
+    if (verification.status === 'incomplete') {
+      setSubmitting(true);
+      const cancelled = await cancelIncompleteVerificationRequest(currentRequest.id);
+      await refresh();
       if (cancelled.error) {
         showAlert('Verification request', cancelled.error);
         return;
       }
-      setLatestRequestStatus('cancelled');
+      const priorState = resolveResidentVerification(
+        verification.history.filter((request) => request.id !== currentRequest.id),
+        profile ?? {},
+      );
+      nextEditingRequestId = priorState.currentRequest?.id ?? null;
     }
-    setRejectedReason(null);
-    setPendingRequestId(null);
+    setEditingRequestId(nextEditingRequestId);
+    setFormDraft(null);
+    setContactCode('');
+    setCanVerify(false);
+    setStatusMessage(null);
+    setDeliveryStatus(null);
+    setRetryAfterSeconds(0);
     setStep('preflight');
+  });
+
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      setRetrying(false);
+    }
   };
 
   return (
@@ -610,8 +580,10 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
       form={form}
       loadingPrefill={loadingPrefill}
       legalNameEdit={legalNameEdit}
-      latestRequestStatus={latestRequestStatus}
-      pendingRequestId={pendingRequestId}
+      latestRequestStatus={currentRequest?.status}
+      history={verification?.history}
+      loadError={loadError}
+      onRetry={retry}
       rejectedReason={rejectedReason}
       step={step}
       submitting={submitting}
@@ -620,7 +592,7 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
       onChangeField={setField}
       onChooseIdType={chooseIdType}
       onCapturePhoto={capturePhoto}
-      onContinue={continueFlow}
+      onContinue={() => void runFlowAction(continueFlow)}
       mode={mode}
       onContinueBrowsing={() => router.back()}
       onDoLater={doLater}
@@ -629,7 +601,10 @@ export function VerificationScreen({ mode = 'standalone' }: { mode?: Verificatio
       onUseDifferentIdType={() => setStep('idType')}
       onRemoveFile={removeFile}
       onResendContactCode={() => {
-        if (!contactSending && retryAfterSeconds === 0) void sendContactCode('resend');
+        if (retryAfterSeconds !== 0) return;
+        void runFlowAction(async () => {
+          if (await sendContactCode('resend') === 'confirmed') setStep(getNextStep('code', form.idType));
+        });
       }}
       onResubmit={resubmit}
       onViewProfile={() => router.replace('/(tabs)/profile')}
@@ -653,7 +628,7 @@ function getContactOtpDeliveryMessage(
     return 'A code was already sent. Please enter it below. You may request a new code later.';
   }
   if (deliveryStatus === 'failed') {
-    return 'SMS delivery may be delayed. You can still enter a valid code.';
+    return serverMessage ?? 'SMS could not be sent. Request another code after the wait shown here.';
   }
   if (deliveryStatus === 'auth_phone_confirmed') {
     return 'Your mobile number is already confirmed.';
@@ -664,7 +639,7 @@ function getContactOtpDeliveryMessage(
 function getContactOtpStatusType(
   deliveryStatus: ContactOtpDeliveryStatus,
 ): ContactOtpStatusType {
-  if (deliveryStatus === 'sent' || deliveryStatus === 'auth_phone_confirmed') return 'success';
+  if (deliveryStatus === 'sent' || deliveryStatus === 'auth_phone_confirmed' || deliveryStatus === 'already_verified') return 'success';
   if (deliveryStatus === 'failed') return 'warning';
   return 'info';
 }
@@ -701,12 +676,4 @@ function getPreviousStep(
   if (step === 'facePhoto') return idType === 'barangay_certificate' ? 'certificate' : 'idBack';
   if (step === 'review') return 'facePhoto';
   return 'intro';
-}
-
-function getReturnedVerificationMessage(status: VerificationStatus, reviewerNote: string | null) {
-  if (status === 'needs_more_info' && isNameMismatchCorrectionReason(reviewerNote)) {
-    return NAME_CORRECTION_MESSAGE;
-  }
-
-  return reviewerNote;
 }

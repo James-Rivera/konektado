@@ -43,7 +43,7 @@ function setup(options: { session?: any; profile?: any; preferences?: any; roles
     '@/utils/supabase': { supabase },
     '@/services/session.service': { getSessionUser: async () => ({ error: sessionError, user: sessionError ? null : session }) },
     '@/services/onboarding.service': { getMyUserPreferences: async () => preferencesResult },
-    '@/services/verification.service': { getLatestVerificationStatus: async () => ok(null) },
+    '@/services/verification.service': { getVerificationHistory: async () => ok([]) },
     'react-native': { AppState: { addEventListener: (_event: string, listener: (state: string) => void) => { appStateListener.current = listener; return { remove() {} }; } } },
   });
   const wait = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); await harness.render(); };

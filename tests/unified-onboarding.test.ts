@@ -48,8 +48,11 @@ describe('flow order', () => {
 
   it('lets onboarding defer verification to a browse-only account', () => {
     const controller = readSource('components/verification/VerificationScreen.tsx');
-    assert.match(controller, /verification: 'later'/);
-    assert.match(readSource('app/(onboarding)/complete.tsx'), /verificationParam === 'later'/);
+    assert.match(controller, /const doLater = \(\) => \{\s*router\.replace\('\/\(onboarding\)\/complete'\)/);
+    const complete = readSource('app/(onboarding)/complete.tsx');
+    assert.match(complete, /verification\?\.status === 'not_started'/);
+    assert.match(complete, /Browse jobs and services now/);
+    assert.match(complete, /router\.replace\('\/\(tabs\)'\)/);
   });
 
   it('removes the unreachable onboarding certification and verification screens', () => {

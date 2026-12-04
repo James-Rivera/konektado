@@ -106,7 +106,7 @@ Rules:
 
 ## Barangay Verification Flow
 
-1. Unverified user starts verification from a locked action, profile prompt, or verification page.
+1. An unverified resident opens **Verify your barangay identity** on Home and taps **Start verification**. **Complete verification** takes the resident back to an incomplete submission. Residents can also enter through a locked action or **Profile → Settings → Barangay verification**.
 2. From `/verification`, the app shows the intro explaining what verification unlocks. During onboarding it skips the intro.
 3. App shows "Verify your identity" requirements: Barangay Certificate recommended, another valid ID allowed as fallback, a selfie, good lighting, and a notice that documents are only seen by authorized barangay staff.
 4. App shows account details with onboarding/profile data prefilled.
@@ -118,10 +118,10 @@ Rules:
 10. App shows the Figma review and submit screen so the user can check personal details, document type, uploaded files, face photo, and barangay before submission.
 11. App creates a pending `verifications` row, uploads selected files to private Supabase Storage, and links metadata in `verification_files`. The request cannot enter the admin review queue or receive a review decision until every required file exists. If an upload is interrupted, the resident can cancel that incomplete request and start again.
 12. Face photo currently uses `file_type = other` because the live table only accepts the initial file-type values.
-13. User sees "Submitted for review" with the real review status and remains in browse-only mode. Locked actions explain that the request is under review.
+13. The resident sees **Submitted for review** and remains in browse-only mode. On Home, **Verification pending → View status** opens the saved request without asking for another contact code. Locked actions explain that the request is under review.
 14. Barangay admin reviews the request in the verification dashboard, including profile snapshot, notes, and attached files.
-15. If approved, app sets verification status to `approved`, records reviewer metadata, and sets `barangay_verified_at` and `verified_at` on the profile.
-16. If rejected, app stores the admin reason and lets the user resubmit a corrected request.
+15. Approval records the reviewer decision and sets the resident's verification timestamps. Home clears the verification banner. The resident can open **Profile → Settings → Barangay verification** to see **You are verified** and **Verification history**.
+16. When staff return or reject a request, Home shows **Verification needs attention → Review verification**. The resident reads the reviewer reason and uses **Correct and resubmit** or **Resubmit documents** where offered. A corrected submission returns to the review queue.
 
 Verification unlocks:
 

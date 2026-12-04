@@ -19,8 +19,10 @@ import type {
   CreateVerificationRequestInput,
   VerificationIdType,
   VerificationStatus,
+  VerificationSummary,
 } from '@/types/verification.types';
 import { NAME_SUBMISSION_WARNING } from '@/utils/verified-name-policy';
+import { getVerificationReturnMessage } from '@/utils/resident-verification';
 
 type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
@@ -67,9 +69,10 @@ type VerificationFlowProps = {
   files: SelectedVerificationFiles;
   form: CreateVerificationRequestInput;
   loadingPrefill: boolean;
+  loadError?: string | null;
+  history?: VerificationSummary[];
   legalNameEdit: LegalNameEditPolicy;
   latestRequestStatus?: VerificationStatus | null;
-  pendingRequestId: string | null;
   rejectedReason?: string | null;
   step: VerificationFlowStep;
   submitting: boolean;
@@ -87,6 +90,7 @@ type VerificationFlowProps = {
   onRemoveFile: (fileType: VerificationUpload['fileType']) => void;
   onResendContactCode: () => void;
   onResubmit: () => void;
+  onRetry?: () => void;
   onViewProfile: () => void;
   retryAfterSeconds: number;
 };
@@ -142,9 +146,10 @@ export function FigmaVerificationFlow({
   files,
   form,
   loadingPrefill,
+  loadError,
+  history = [],
   legalNameEdit,
   latestRequestStatus,
-  pendingRequestId,
   rejectedReason,
   step,
   submitting,
@@ -161,11 +166,27 @@ export function FigmaVerificationFlow({
   onRemoveFile,
   onResendContactCode,
   onResubmit,
+  onRetry,
   onUseDifferentIdType,
   onViewProfile,
   retryAfterSeconds,
 }: VerificationFlowProps) {
   const isOnboarding = mode === 'onboarding';
+
+  if (loadingPrefill || loadError) {
+    return (
+      <LightFrame
+        footer={loadError && onRetry ? <PrimaryButton label="Retry" onPress={onRetry} /> : undefined}
+        headerTitle="Barangay verification"
+        onBack={onBack}>
+        {loadingPrefill ? (
+          <ActivityIndicator accessibilityLabel="Loading verification status" color={color.verificationBlue} />
+        ) : (
+          <InfoNote text={loadError ?? ''} />
+        )}
+      </LightFrame>
+    );
+  }
   // Progress uses the four joining phases during onboarding (account, profile,
   // identity, review); the standalone route keeps its own step numbering.
   const phase = (standaloneStep: number) => (isOnboarding ? 3 : standaloneStep);
@@ -181,7 +202,7 @@ export function FigmaVerificationFlow({
         }
         headerTitle="Get Verified"
         onBack={onBack}>
-        <IntroScreen pending={Boolean(pendingRequestId)} />
+        <IntroScreen />
       </LightFrame>
     );
   }
@@ -368,6 +389,7 @@ export function FigmaVerificationFlow({
       <ResultScreen
         icon="check-circle"
         iconColor="#2F9E44"
+        history={history}
         note="You can now post jobs, show interest in jobs, message users, and receive reviews based on your role."
         primaryLabel="Proceed to Konektado"
         secondaryLabel="View profile"
@@ -386,6 +408,7 @@ export function FigmaVerificationFlow({
     return (
       <ResultScreen
         danger
+        history={history}
         icon="sentiment-dissatisfied"
         iconColor={color.verificationBlue}
         note={failureCopy.note}
@@ -411,7 +434,38 @@ export function FigmaVerificationFlow({
       onBack={isOnboarding ? undefined : onBack}
       progress={isOnboarding ? 4 : undefined}>
       <SubmittedScreen />
+      <VerificationHistory history={history} />
     </LightFrame>
+  );
+}
+
+const verificationHistoryLabels: Record<VerificationStatus, string> = {
+  approved: 'Approved',
+  cancelled: 'Cancelled',
+  needs_more_info: 'Needs correction',
+  pending: 'Pending review',
+  rejected: 'Rejected',
+  skipped: 'Skipped',
+};
+
+function VerificationHistory({ history }: { history: VerificationSummary[] }) {
+  if (history.length === 0) return null;
+
+  return (
+    <ReviewSection title="Verification history">
+      {history.map((request) => (
+        <ReviewLine
+          key={request.id}
+          label={request.status === 'pending' && request.uploadComplete === false
+            ? 'Upload incomplete'
+            : verificationHistoryLabels[request.status]}
+          value={[
+            new Date(request.reviewedAt ?? request.createdAt).toLocaleDateString(),
+            request.reviewerNote?.trim(),
+          ].filter(Boolean).join('\n')}
+        />
+      ))}
+    </ReviewSection>
   );
 }
 
@@ -539,7 +593,7 @@ function StepDots({ current }: { current: number }) {
   );
 }
 
-function IntroScreen({ pending }: { pending: boolean }) {
+function IntroScreen() {
   return (
     <>
       <View style={styles.introHeroBlock}>
@@ -555,9 +609,6 @@ function IntroScreen({ pending }: { pending: boolean }) {
       <View style={styles.contentBlock}>
         <Text style={styles.sectionTitle}>Why get verified?</Text>
         <Text style={styles.sectionCaption}>Access more features and connect safely in your community.</Text>
-        {pending ? (
-          <InfoNote text="Your verification request is already pending barangay review." />
-        ) : null}
         <View style={styles.cardStack}>
           <RequirementCard
             filled
@@ -1172,6 +1223,7 @@ function CameraFallback({
 
 function ResultScreen({
   danger,
+  history,
   icon,
   iconColor,
   note,
@@ -1185,6 +1237,7 @@ function ResultScreen({
   onSecondary,
 }: {
   danger?: boolean;
+  history: VerificationSummary[];
   icon: MaterialIconName;
   iconColor: string;
   note: string;
@@ -1221,6 +1274,7 @@ function ResultScreen({
           <Text style={styles.statusText}>{note}</Text>
         </View>
       </View>
+      <VerificationHistory history={history} />
     </LightFrame>
   );
 }
@@ -1427,7 +1481,7 @@ function getFailureCopy(status: VerificationStatus | null | undefined, reviewerN
   }
   if (status === 'rejected') {
     return {
-      note: reviewerNote || 'Barangay staff rejected this verification request. Review the reason before submitting again.',
+      note: getVerificationReturnMessage('rejected', reviewerNote),
       noteTitle: 'Reason for rejection',
       primaryLabel: 'Resubmit documents',
       subtitle: 'Barangay staff could not verify this submission',
@@ -1436,7 +1490,7 @@ function getFailureCopy(status: VerificationStatus | null | undefined, reviewerN
   }
 
   return {
-    note: reviewerNote || 'The name on your profile must match your submitted barangay certificate. Please correct it and resubmit.',
+    note: getVerificationReturnMessage('needs_more_info', reviewerNote),
     noteTitle: 'Reason for correction',
     primaryLabel: 'Correct and resubmit',
     subtitle: 'Barangay staff returned this request for correction',

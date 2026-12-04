@@ -144,7 +144,9 @@ export function getProfileSetupGateMessage() {
   return PROFILE_SETUP_REQUIRED_MESSAGE;
 }
 
-export async function getMyProfileCompletion(): Promise<ServiceResult<ProfileCompletionStatus>> {
+export async function getMyProfileCompletion(
+  { includeVerification = true }: { includeVerification?: boolean } = {},
+): Promise<ServiceResult<ProfileCompletionStatus>> {
   const user = await getCurrentUser();
   if (user.error) return user;
   if (!user.data) return { data: null, error: 'Please sign in again to continue.' };
@@ -179,13 +181,15 @@ export async function getMyProfileCompletion(): Promise<ServiceResult<ProfileCom
       .select('id, status')
       .eq('provider_id', userId)
       .order('created_at', { ascending: false }),
-    supabase
-      .from('verifications')
-      .select(VERIFICATION_SELECT)
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle<VerificationRow>(),
+    includeVerification
+      ? supabase
+        .from('verifications')
+        .select(VERIFICATION_SELECT)
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle<VerificationRow>()
+      : Promise.resolve({ data: null, error: null }),
   ]);
 
   if (profileError || providerError || clientError || preferencesError || credentialsError || verificationError) {

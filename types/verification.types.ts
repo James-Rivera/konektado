@@ -1,5 +1,4 @@
 import type { VerificationUpload } from '@/types/onboarding.types';
-import type { LegalNameEditPolicy } from '@/types/legal-name.types';
 
 export type VerificationStatus =
   | 'pending'
@@ -20,24 +19,16 @@ export type VerificationSummary = {
   status: VerificationStatus;
   /** Set for pending requests after checking uploaded files in storage. */
   uploadComplete?: boolean;
-  notes: string | null;
   reviewerNote: string | null;
   createdAt: string;
+  reviewedAt: string | null;
   updatedAt: string;
 };
 
-export type VerificationPrefill = {
-  birthdate: string;
-  email: string | null;
-  firstName: string;
-  lastName: string;
-  phone: string;
-  streetAddress: string;
-  city: string;
-  barangay: string;
-  servicesOrPurpose: string;
-  legalNameEdit: LegalNameEditPolicy;
-  latestRequest: VerificationSummary | null;
+export type ResidentVerificationState = {
+  status: 'not_started' | 'incomplete' | 'pending' | 'verified' | 'rejected' | 'needs_more_info';
+  currentRequest: VerificationSummary | null;
+  history: VerificationSummary[];
 };
 
 export type CreateVerificationRequestInput = {
@@ -69,7 +60,8 @@ export type ContactOtpDeliveryStatus =
   | 'rate_limited_existing_challenge'
   // Mobile signups: Supabase Auth already confirmed this number, so no SMS is
   // sent and the returned challenge is pre-verified (skip the code step).
-  | 'auth_phone_confirmed';
+  | 'auth_phone_confirmed'
+  | 'already_verified';
 
 export type ContactOtpStatusType = 'success' | 'info' | 'warning' | 'error';
 
@@ -82,7 +74,7 @@ export type ContactOtpSendResult = {
   retryAfterSeconds: number;
   simulated: boolean;
   deliveryStatus: ContactOtpDeliveryStatus;
-  /** Present and true when the challenge needs no code (`auth_phone_confirmed`). */
+  /** Present and true when an existing proof has already confirmed the number. */
   verified?: boolean;
   deliveryError?:
     | 'sms_provider_unauthenticated'

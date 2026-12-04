@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { createClient } from 'npm:@supabase/supabase-js@2.100.1';
+import { getLocalAdminTestCode } from './admin-test.ts';
 import {
   getPhilSmsHeaders,
   normalizePhilippineMobile,
@@ -21,6 +22,7 @@ type ContactOtpDeliveryStatus =
   | 'failed'
   | 'simulated'
   | 'already_sent'
+  | 'already_verified'
   | 'rate_limited_existing_challenge'
   | 'auth_phone_confirmed';
 
@@ -33,6 +35,7 @@ type AuthUser = {
 // Marks challenges created from an Auth-confirmed phone (no SMS was sent).
 // They are pre-verified and are excluded from the SMS rate-limit counts.
 const authPhoneConfirmedProviderId = 'auth_phone_confirmed';
+const adminTestProviderId = 'local_admin_test';
 const contactOtpExpirySeconds = 30 * 60;
 const contactOtpResendCooldownSeconds = 60;
 const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? Deno.env.get('PROJECT_URL') ?? '';
@@ -43,23 +46,12 @@ const philSmsToken = normalizePhilSmsToken(
   Deno.env.get('PHILSMS_API_TOKEN') ?? Deno.env.get('PHILSMS_BEARER_TOKEN') ?? '',
 );
 const philSmsSenderId = Deno.env.get('PHILSMS_SENDER_ID') ?? 'Konektado';
-// Fallback for PhilSMS outages (DEC-134). Accepted for any active challenge the
-// signed-in user owns. No default: unset or not exactly 6 digits disables it.
-const configuredBackupCode = (Deno.env.get('CONTACT_OTP_BACKUP_CODE') ?? '').trim();
-const backupCode = /^\d{6}$/.test(configuredBackupCode) ? configuredBackupCode : '';
-const simulationEnabled = Deno.env.get('CONTACT_OTP_SIMULATE') === 'true';
-const simulationUserIds = new Set(
-  (Deno.env.get('CONTACT_OTP_SIMULATION_USER_IDS') ?? '')
-    .split(',')
-    .map((value) => value.trim())
-    .filter(Boolean),
-);
-const simulationPhones = new Set(
-  (Deno.env.get('CONTACT_OTP_SIMULATION_PHONES') ?? '')
-    .split(',')
-    .map(normalizePhilippineMobile)
-    .filter(Boolean),
-);
+const adminTestCode = getLocalAdminTestCode({
+  code: Deno.env.get('CONTACT_OTP_ADMIN_TEST_CODE'),
+  enabled: Deno.env.get('CONTACT_OTP_ADMIN_TEST_ENABLED') === 'true',
+  hosted: Boolean(Deno.env.get('SB_REGION') || Deno.env.get('DENO_DEPLOYMENT_ID')),
+  url: Deno.env.get('SUPABASE_URL'),
+});
 
 const admin = createClient(supabaseUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -128,11 +120,17 @@ function constantTimeEqual(left: string, right: string) {
   return difference === 0;
 }
 
-function canSimulate(userId: string, phone: string) {
-  return (
-    simulationEnabled &&
-    (simulationUserIds.has(userId) || simulationPhones.has(phone))
-  );
+async function isLocalTestAdmin(userId: string) {
+  if (!adminTestCode) return false;
+
+  const { data, error } = await admin
+    .from('user_roles')
+    .select('id')
+    .eq('user_id', userId)
+    .eq('role', 'barangay_admin')
+    .maybeSingle();
+  if (error) throw new Error('Could not check local contact OTP test authorization.');
+  return Boolean(data);
 }
 
 // Temporary diagnostic: remove after PHILSMS delivery is stable in the deployed function.
@@ -191,6 +189,8 @@ function existingChallengeResponse({
   now: number;
   retryAfterSeconds: number;
 }) {
+  const simulated = challenge.provider_message_id === adminTestProviderId;
+  const deliveryFailed = challenge.provider_message_id?.startsWith('delivery_failed:');
   return json({
     success: true,
     canVerify: true,
@@ -201,10 +201,13 @@ function existingChallengeResponse({
     ),
     resendAfter: retryAfterSeconds,
     retryAfterSeconds,
-    simulated: challenge.provider_message_id === 'simulated',
-    deliveryStatus,
-    message:
-      'A code was already sent. Please enter it below. You may request a new code later.',
+    simulated,
+    deliveryStatus: deliveryFailed ? 'failed' : simulated ? 'simulated' : deliveryStatus,
+    message: simulated
+      ? 'Local admin test challenge is ready.'
+      : deliveryFailed
+        ? 'SMS delivery failed. You can request a new code after the wait.'
+        : 'A code was already sent. Please enter it below. You may request a new code later.',
   });
 }
 
@@ -311,7 +314,7 @@ async function handleAuthConfirmedPhone(userId: string, phone: string) {
   });
 }
 
-async function handleSend(user: AuthUser, body: RequestBody) {
+async function handleSend(user: AuthUser, body: RequestBody, canRetryReservation = true) {
   const userId = user.id;
   const phone = normalizePhilippineMobile(body.phone);
   if (!phone) {
@@ -324,6 +327,10 @@ async function handleSend(user: AuthUser, body: RequestBody) {
 
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
+  const localTest = await isLocalTestAdmin(userId);
+  const excludedProviderIds = localTest
+    ? `${authPhoneConfirmedProviderId},simulated`
+    : `${authPhoneConfirmedProviderId},${adminTestProviderId},simulated`;
   const hourAgo = new Date(now - 60 * 60 * 1000).toISOString();
   const tenMinutesAgo = new Date(now - 10 * 60 * 1000).toISOString();
   const [
@@ -335,12 +342,13 @@ async function handleSend(user: AuthUser, body: RequestBody) {
     await Promise.all([
       admin
         .from('contact_otp_challenges')
-        .select('id, expires_at, attempts, max_attempts, provider_message_id')
+        .select('id, expires_at, attempts, max_attempts, provider_message_id, verified_at')
         .eq('user_id', userId)
         .eq('phone_e164', phone)
-        .is('verified_at', null)
         .is('consumed_at', null)
         .gt('expires_at', nowIso)
+        .or(`provider_message_id.is.null,provider_message_id.not.in.(${excludedProviderIds})`)
+        .order('verified_at', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle(),
@@ -379,6 +387,19 @@ async function handleSend(user: AuthUser, body: RequestBody) {
   const recentPhone = recentPhoneResult.data?.filter(isSmsChallenge);
   const recentResends = recentResendsResult.data?.filter(isSmsChallenge);
   const activeChallenge = activeChallengeResult.data;
+  if (activeChallenge?.verified_at) {
+    return json({
+      success: true,
+      canVerify: true,
+      challengeId: activeChallenge.id,
+      expiresIn: Math.ceil((new Date(activeChallenge.expires_at).getTime() - now) / 1000),
+      resendAfter: 0,
+      retryAfterSeconds: 0,
+      simulated: activeChallenge.provider_message_id === adminTestProviderId,
+      deliveryStatus: 'already_verified',
+      verified: true,
+    });
+  }
   const reusableChallenge =
     activeChallenge && activeChallenge.attempts < activeChallenge.max_attempts
       ? activeChallenge
@@ -434,10 +455,9 @@ async function handleSend(user: AuthUser, body: RequestBody) {
 
   const challengeId = crypto.randomUUID();
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
-  const codeHash = await hashCode(challengeId, code);
-  const simulated = canSimulate(userId, phone);
+  const codeHash = await hashCode(challengeId, localTest ? `admin-test:${adminTestCode}` : code);
 
-  if (!simulated && (!philSmsToken || !philSmsSenderId)) {
+  if (!localTest && (!philSmsToken || !philSmsSenderId)) {
     console.error('Contact OTP provider configuration is missing', {
       missingPhilSmsSenderId: !philSmsSenderId,
       missingPhilSmsToken: !philSmsToken,
@@ -455,10 +475,17 @@ async function handleSend(user: AuthUser, body: RequestBody) {
     id: challengeId,
     max_attempts: 5,
     phone_e164: phone,
+    provider_message_id: localTest ? adminTestProviderId : null,
     resend_count: recentResends?.length ?? 0,
     user_id: userId,
   });
   if (insertError) {
+    if (insertError.code === 'PT429') {
+      if (canRetryReservation) return await handleSend(user, body, false);
+      return errorJson('rate_limited', 429, 'Wait before requesting another code.', {
+        retryAfterSeconds: contactOtpResendCooldownSeconds,
+      });
+    }
     console.error('Contact OTP challenge creation failed', {
       code: insertError.code ?? null,
       message: insertError.message,
@@ -466,8 +493,22 @@ async function handleSend(user: AuthUser, body: RequestBody) {
     throw new Error('Contact OTP challenge creation failed.');
   }
 
+  if (localTest) {
+    return json({
+      success: true,
+      canVerify: true,
+      challengeId,
+      expiresIn: contactOtpExpirySeconds,
+      resendAfter: contactOtpResendCooldownSeconds,
+      retryAfterSeconds: contactOtpResendCooldownSeconds,
+      simulated: true,
+      deliveryStatus: 'simulated',
+      message: 'Local admin test challenge is ready.',
+    });
+  }
+
   try {
-    const providerMessageId = simulated ? 'simulated' : await sendPhilSms(phone, code);
+    const providerMessageId = await sendPhilSms(phone, code);
     const { error: providerIdError } = await admin
       .from('contact_otp_challenges')
       .update({ provider_message_id: providerMessageId })
@@ -525,11 +566,9 @@ async function handleSend(user: AuthUser, body: RequestBody) {
     expiresIn: contactOtpExpirySeconds,
     resendAfter: contactOtpResendCooldownSeconds,
     retryAfterSeconds: contactOtpResendCooldownSeconds,
-    simulated,
-    deliveryStatus: simulated ? 'simulated' : 'sent',
-    message: simulated
-      ? 'A verification challenge is ready.'
-      : 'We sent a verification code.',
+    simulated: false,
+    deliveryStatus: 'sent',
+    message: 'We sent a verification code.',
   });
 }
 
@@ -543,31 +582,29 @@ async function handleVerify(userId: string, body: RequestBody) {
     return errorJson('invalid_code', 400, 'Enter the complete 6-digit code.');
   }
 
-  let candidateHash = await hashCode(challengeId, code);
-  const usedBackupCode = Boolean(backupCode) && constantTimeEqual(code, backupCode);
-  if (usedBackupCode) {
-    // Submit the challenge's own hash so the atomic function still applies
-    // ownership, expiry, consumption, and attempt-lock checks under its row lock.
+  let localTest = false;
+  if (adminTestCode && constantTimeEqual(code, adminTestCode) && await isLocalTestAdmin(userId)) {
     const { data: challenge, error: lookupError } = await admin
       .from('contact_otp_challenges')
-      .select('code_hash')
+      .select('id')
       .eq('id', challengeId)
       .eq('user_id', userId)
+      .eq('provider_message_id', adminTestProviderId)
       .maybeSingle();
     if (lookupError) throw new Error(lookupError.message);
-    if (challenge?.code_hash) candidateHash = challenge.code_hash;
+    localTest = Boolean(challenge);
   }
 
   const { data, error } = await admin.rpc('verify_contact_otp_atomic', {
-    p_candidate_hash: candidateHash,
+    p_candidate_hash: await hashCode(challengeId, localTest ? `admin-test:${code}` : code),
     p_challenge_id: challengeId,
     p_user_id: userId,
   });
   if (error) throw new Error(error.message);
   const result = data as { status?: string; attemptsRemaining?: number } | null;
   if (result?.status === 'verified') {
-    if (usedBackupCode) {
-      console.info('Contact OTP verified', { challengeId, method: 'backup_code', userId });
+    if (localTest) {
+      console.info('Contact OTP verified', { challengeId, method: 'local_admin_test', userId });
     }
     return json({ challengeId, verified: true });
   }

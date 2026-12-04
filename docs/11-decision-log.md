@@ -208,6 +208,8 @@ The correction passed a 42-migration clean replay and the complete local SQL sec
 
 | DEC-141 | 2026-11-15 | Durable private listing edits, structured schedules, actionable errors, predictable pricing and full-flow verification. | Accepted | User approved all six follow-up fixes and explicitly removed the amateur Figma work as visual authority. | See docs/18-posting-recovery-and-schedules.md. Use validated usability and approved requirements; preserve branding and permission rules. |
 
+| DEC-142 | 2026-12-04 | Use the saved barangay verification state across Android and web. | Accepted | Residents need to view a pending request, revisit an approval, and understand what to correct. | Home reflects the current request and clears the verification banner after approval. Residents can view their own verification history. The database prevents duplicate requests and reserves contact OTP sends. Hosted contact verification uses normal proof, superseding the all-user fallback in DEC-134. |
+
 ## Active Debugging Log
 
 | Date       | Time                | Topic                                   | Status           | Notes                                                                                                                                                                                                                                                                                                                                                                                                      |
