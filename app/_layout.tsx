@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import "react-native-reanimated";
 
-import { RecoveryScreen } from "@/components/recovery-screen";
+import { AccountLoadingScreen, RecoveryScreen } from "@/components/recovery-screen";
 import { AppSplashScreen } from "@/components/app-splash-screen";
 import { FeedbackProvider } from "@/components/FeedbackProvider";
 import { useColorScheme } from "@/hooks/use-color-scheme";
@@ -68,6 +68,7 @@ function RootNavigator() {
   const rootNavigationState = useRootNavigationState();
   const segments = useSegments();
   const isPolicyRoute = segments[0] === "terms" || segments[0] === "privacy";
+  const isAuthRoute = segments[0] === "(auth)";
   const {
     loading,
     unavailable,
@@ -142,6 +143,10 @@ function RootNavigator() {
     const isMissingSignupPasswordRoute =
       needsSignupPassword &&
       !(activeGroup === "(auth)" && routeSegments[1] === "create-password");
+    const isMissingRoleRoute =
+      targetPath === "/(auth)/role" &&
+      activeGroup === "(auth)" &&
+      routeSegments[1] !== "role";
     const isMainAppRootRoute =
       targetGroup === "(tabs)" &&
       [
@@ -162,14 +167,14 @@ function RootNavigator() {
       ].includes(String(activeGroup));
     const isAdminInspectionRoute =
       isAdmin &&
-      ["client", "job", "services", "worker"].includes(String(activeGroup));
+      ["client", "conversation", "job", "services", "worker"].includes(String(activeGroup));
 
     if (
       (!isInternalRoute && isMissingPasswordRecoveryRoute) ||
       (!isInternalRoute && isMissingSignupPasswordRoute) ||
       (
         !isInternalRoute &&
-        activeGroup !== targetGroup &&
+        (activeGroup !== targetGroup || isMissingRoleRoute) &&
         !isMainAppRootRoute &&
         !isAdminInspectionRoute &&
         !(targetGroup === "(tabs)" && isOnboardingComplete) &&
@@ -194,8 +199,15 @@ function RootNavigator() {
     segments,
   ]);
 
-  if (!isPolicyRoute && loading && (!hasResolvedInitialStatus || unavailable || (accountKey !== (user ? `${user.id}:${accountVersion}` : null)))) {
-    return <AppSplashScreen />;
+  if (!isPolicyRoute && loading) {
+    if (!hasResolvedInitialStatus) return <AppSplashScreen />;
+
+    const currentAccountKey = user ? `${user.id}:${accountVersion}` : null;
+    // Public auth screens keep their form while the new account is being read.
+    // Other screens remain gated until their account identity is resolved.
+    if (!isAuthRoute && (unavailable || accountKey !== currentAccountKey)) {
+      return <AccountLoadingScreen label="Checking your account…" />;
+    }
   }
 
   if (!isPolicyRoute && unavailable && !needsPasswordRecovery && !needsSignupPassword) {
@@ -203,7 +215,7 @@ function RootNavigator() {
   }
 
   if (segments[0] === "admin" && !isAdmin) {
-    return <AppSplashScreen />;
+    return <AccountLoadingScreen label="Checking account access…" />;
   }
 
   return (

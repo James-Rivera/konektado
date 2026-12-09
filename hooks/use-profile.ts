@@ -290,7 +290,10 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       // refresh changes no profile data, so it does not reload either.
       if (event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') return;
 
-      if (event === 'SIGNED_OUT' || (session?.user?.id && session.user.id !== accountRef.current)) {
+      const accountChanged = event === 'SIGNED_OUT' ||
+        Boolean(session?.user?.id && session.user.id !== accountRef.current);
+
+      if (accountChanged) {
         generationRef.current += 1;
         setAccountVersion((current) => current + 1);
         accountRef.current = session?.user?.id ?? null;
@@ -309,12 +312,9 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         setUser(session.user);
       }
 
-      const shouldShowLoading =
-        event === 'SIGNED_IN' ||
-        event === 'SIGNED_OUT' ||
-        event === 'USER_UPDATED';
-
-      void loadInternal({ showLoading: shouldShowLoading });
+      // A same-account event can arrive after returning to the app. Refresh
+      // without replacing the current screen or discarding its local controls.
+      void loadInternal({ showLoading: accountChanged });
     });
 
     const appStateSubscription = AppState.addEventListener('change', (status) => {

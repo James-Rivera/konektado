@@ -3,8 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useRouter, useSegments } from 'expo-router';
 import { AppState } from 'react-native';
 
-import { RecoveryScreen } from '@/components/recovery-screen';
-import { AppSplashScreen } from '@/components/app-splash-screen';
+import { AccountLoadingScreen, RecoveryScreen } from '@/components/recovery-screen';
 import {
   emptyOnboardingDraft,
   loadOnboardingDraft,
@@ -143,7 +142,7 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   );
 
   if (loading || needsRoleRecovery) {
-    return <AppSplashScreen />;
+    return <AccountLoadingScreen label="Loading your setup…" />;
   }
 
   if (loadError) {

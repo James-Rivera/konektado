@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
@@ -49,74 +49,76 @@ export default function CreatePasswordScreen() {
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
+  const savingPassword = useRef(false);
 
   const passwordHasLength = password.length >= 8 && password.length <= 20;
   const passwordHasSpecial = hasSpecialCharacter(password);
 
   const savePassword = async () => {
-    if (loading) return;
+    if (savingPassword.current) return;
 
     if (!passwordHasLength || !passwordHasSpecial) {
       showAlert('Password requirements', 'Use 8 to 20 characters and include at least one special character.');
       return;
     }
 
+    savingPassword.current = true;
     setLoading(true);
-    const roleResult = selectedRole
-      ? ({ data: selectedRole, error: null } as const)
-      : await getCurrentSignupRole();
+    try {
+      const roleResult = selectedRole
+        ? ({ data: selectedRole, error: null } as const)
+        : await getCurrentSignupRole();
 
-    if (roleResult.error) {
-      setLoading(false);
-      showAlert('Session expired', roleResult.error);
-      router.replace('/(auth)/role');
-      return;
-    }
-
-    const roleForSignup = roleResult.data;
-    const passwordResult = await setSignupPassword({ password, role: roleForSignup });
-
-    if (passwordResult.error) {
-      setLoading(false);
-      showAlert('Could not save password', passwordResult.error);
-      return;
-    }
-
-    const userResult = await getCurrentAuthUser();
-
-    if (userResult.error || !userResult.data) {
-      setLoading(false);
-      showAlert('Session expired', userResult.error ?? 'Please verify your account again to continue.');
-      router.replace('/(auth)/role');
-      return;
-    }
-
-    const currentUser = userResult.data;
-
-    if (roleForSignup) {
-      const saveRoleError = await saveUserRole({
-        email: currentUser.email ?? email,
-        phone,
-        role: roleForSignup,
-        userId: currentUser.id,
-      });
-
-      if (saveRoleError) {
-        setLoading(false);
-        showAlert('Could not save role', saveRoleError.message);
+      if (roleResult.error) {
+        showAlert('Session expired', roleResult.error);
+        router.replace('/(auth)/role');
         return;
       }
-    }
 
-    setLoading(false);
-    router.replace(roleForSignup ? '/(onboarding)' : '/(auth)/role');
+      const roleForSignup = roleResult.data;
+      const passwordResult = await setSignupPassword({ password, role: roleForSignup });
+
+      if (passwordResult.error) {
+        showAlert('Could not save password', passwordResult.error);
+        return;
+      }
+
+      const userResult = await getCurrentAuthUser();
+
+      if (userResult.error || !userResult.data) {
+        showAlert('Session expired', userResult.error ?? 'Please verify your account again to continue.');
+        router.replace('/(auth)/role');
+        return;
+      }
+
+      const currentUser = userResult.data;
+
+      if (roleForSignup) {
+        const saveRoleError = await saveUserRole({
+          email: currentUser.email ?? email,
+          phone,
+          role: roleForSignup,
+          userId: currentUser.id,
+        });
+
+        if (saveRoleError) {
+          showAlert('Could not save role', saveRoleError.message);
+          return;
+        }
+      }
+
+      router.replace(roleForSignup ? '/(onboarding)' : '/(auth)/role');
+    } finally {
+      savingPassword.current = false;
+      setLoading(false);
+    }
   };
 
   return (
     <View style={styles.screen}>
       <StatusBar style="dark" />
       <AccountFlowFrame
-        footer={<AccountFlowButton label="Continue" loading={loading} onPress={savePassword} />}
+        footer={<AccountFlowButton label="Continue" loading={loading} loadingLabel="Updating password…" onPress={savePassword} />}
         onBack={() => showAlert('Create password', 'Create a password before continuing.')}
         step={1}>
         <AccountFlowIntro

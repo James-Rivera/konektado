@@ -129,11 +129,13 @@ export function AccountFlowButton({
   disabled = false,
   label,
   loading = false,
+  loadingLabel,
   onPress,
 }: {
   disabled?: boolean;
   label: string;
   loading?: boolean;
+  loadingLabel?: string;
   onPress: () => void;
 }) {
   const isDisabled = disabled || loading;
@@ -141,6 +143,7 @@ export function AccountFlowButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={loading ? loadingLabel ?? label : undefined}
       accessibilityState={{ busy: loading, disabled: isDisabled }}
       disabled={isDisabled}
       onPress={onPress}
@@ -150,7 +153,10 @@ export function AccountFlowButton({
         pressed && !isDisabled && styles.pressed,
       ]}>
       {loading ? (
-        <ActivityIndicator color={accountFlowColors.text} />
+        <View style={styles.buttonProgress}>
+          <ActivityIndicator color={accountFlowColors.text} />
+          {loadingLabel ? <Text style={styles.buttonText}>{loadingLabel}</Text> : null}
+        </View>
       ) : (
         <Text style={styles.buttonText}>{label}</Text>
       )}
@@ -321,6 +327,7 @@ const styles = StyleSheet.create({
   buttonDisabled: {
     backgroundColor: accountFlowColors.buttonDisabled,
   },
+  buttonProgress: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   buttonText: {
     color: accountFlowColors.text,
     fontFamily: 'Satoshi-Black',

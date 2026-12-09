@@ -203,6 +203,7 @@ type OnboardingButtonProps = {
   variant?: 'blue' | 'yellow' | 'outline';
   disabled?: boolean;
   loading?: boolean;
+  loadingLabel?: string;
   style?: StyleProp<ViewStyle>;
   textStyle?: StyleProp<TextStyle>;
 };
@@ -214,6 +215,7 @@ export function OnboardingButton({
   variant = 'blue',
   disabled = false,
   loading = false,
+  loadingLabel,
   style,
   textStyle,
 }: OnboardingButtonProps) {
@@ -231,6 +233,7 @@ export function OnboardingButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={loading ? loadingLabel ?? label : undefined}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled && !onDisabledPress}
       onPress={isDisabled ? onDisabledPress : onPress}
@@ -241,7 +244,12 @@ export function OnboardingButton({
         pressed && !isDisabled && styles.actionButtonPressed,
         style,
       ]}>
-      {loading ? <ActivityIndicator color={foreground} size="small" /> : <Text style={[styles.actionButtonText, { color: foreground }, textStyle]}>{label}</Text>}
+      {loading ? (
+        <View style={styles.actionProgress}>
+          <ActivityIndicator color={foreground} size="small" />
+          {loadingLabel ? <Text style={[styles.actionButtonText, { color: foreground }, textStyle]}>{loadingLabel}</Text> : null}
+        </View>
+      ) : <Text style={[styles.actionButtonText, { color: foreground }, textStyle]}>{label}</Text>}
     </Pressable>
   );
 }
@@ -785,6 +793,7 @@ const styles = StyleSheet.create({
   actionButtonPressed: {
     opacity: 0.82,
   },
+  actionProgress: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   actionButtonText: {
     fontFamily: 'Satoshi-Black',
     fontSize: 16,

@@ -220,6 +220,29 @@ describe('offline startup and profile status hooks', () => {
     assert.equal(state.status.needsPasswordRecovery, true);
   });
 
+  for (const event of ['SIGNED_IN', 'USER_UPDATED']) {
+    it(`refreshes the same account quietly on ${event}`, async () => {
+      const app = setup();
+      await app.harness.render();
+      await app.wait();
+      const cachedProfile = (app.harness.output as any).profile.profile;
+      let finishRead!: (result: unknown) => void;
+      app.setProfileDeferred(new Promise((resolve) => { finishRead = resolve; }));
+
+      app.emit(event, resident);
+      for (let i = 0; i < 10 && !app.profileDeferredStarted; i++) await Promise.resolve();
+      assert.equal(app.profileDeferredStarted, true);
+      await app.harness.render();
+      const refreshing = (app.harness.output as any).profile;
+      assert.equal(refreshing.loading, false);
+      assert.equal(refreshing.profile, cachedProfile);
+
+      finishRead(ok(cachedProfile));
+      await app.wait();
+      assert.equal((app.harness.output as any).profile.loading, false);
+    });
+  }
+
   it('does not discard same-user cached data on USER_UPDATED', async () => {
     const app = setup(); await app.harness.render(); await app.wait();
     let state = app.harness.output as any;

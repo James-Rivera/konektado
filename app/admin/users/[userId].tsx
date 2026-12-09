@@ -101,10 +101,11 @@ export default function AdminUserReviewScreen() {
         <View style={styles.backRow}>
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.replace('/admin/users')}
+            accessibilityLabel="Go back"
+            onPress={() => router.canGoBack() ? router.back() : router.replace('/admin/users')}
             style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
             <MaterialIcons color={adminPalette.ink} name="arrow-back" size={20} />
-            <Text style={styles.backText}>Users</Text>
+            <Text style={styles.backText}>Back</Text>
           </Pressable>
         </View>
 

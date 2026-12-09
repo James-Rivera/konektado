@@ -295,7 +295,7 @@ export default function ForgotPasswordScreen() {
         {errorBlock}
       </View>
 
-      <OnboardingButton label="Send reset code" loading={loading} onPress={requestCode} style={styles.submitButton} />
+      <OnboardingButton label="Send reset code" loading={loading} loadingLabel="Sending code…" onPress={requestCode} style={styles.submitButton} />
     </AuthShell>
   );
 
@@ -356,7 +356,7 @@ export default function ForgotPasswordScreen() {
   const renderPasswordStep = () => (
     <RecoveryStepFrame
       contentStyle={[styles.passwordContent, compactHeight ? styles.passwordContentCompact : undefined]}
-      footer={<OnboardingButton disabled={!passwordReady} label="Save new password" loading={loading} onPress={savePassword} style={styles.primaryButton} />}
+      footer={<OnboardingButton disabled={!passwordReady} label="Save new password" loading={loading} loadingLabel="Updating password…" onPress={savePassword} style={styles.primaryButton} />}
       onBack={goBack}
     >
       <View style={styles.formTitleBlock}>

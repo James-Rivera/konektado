@@ -3,6 +3,17 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from 'reac
 import { color, radius, space, typography } from '@/constants/theme';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+export function AccountLoadingScreen({ label }: { label: string }) {
+  return (
+    <SafeAreaView style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <ActivityIndicator color={color.primaryText} />
+        <Text accessibilityLiveRegion="polite" style={styles.loadingMessage}>{label}</Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
 export function RecoveryScreen({ retry }: { retry: () => Promise<void> }) {
   const [retrying, setRetrying] = useState(false);
   return (
@@ -32,6 +43,7 @@ const styles = StyleSheet.create({
   content: { flexGrow: 1, justifyContent: 'center', padding: space['2xl'], gap: space.lg },
   title: { ...typography.screenTitle, color: color.text },
   message: { fontSize: 16, lineHeight: 24, color: color.textMuted },
+  loadingMessage: { fontSize: 16, lineHeight: 24, color: color.text, textAlign: 'center' },
   button: { backgroundColor: color.primaryText, padding: space.lg, borderRadius: radius.md, alignItems: 'center' },
   buttonText: { color: color.white, ...typography.button, fontSize: 16 },
 });

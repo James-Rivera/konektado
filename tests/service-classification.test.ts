@@ -47,6 +47,26 @@ describe('classification source priority', () => {
     assert.equal(result.needsChooser, true);
   });
 
+  it('offers a choice when there is one official skill and a saved custom skill', () => {
+    const result = resolveInitialClassification({
+      workProfileSkills: ['Baking'],
+      customWorkProfileSkills: ['Balloon decoration'],
+    });
+
+    assert.equal(result.canonicalService, null);
+    assert.equal(result.needsChooser, true);
+  });
+
+  it('offers a saved custom skill for selection even if it is the only skill', () => {
+    const result = resolveInitialClassification({
+      workProfileSkills: [],
+      customWorkProfileSkills: ['Balloon decoration'],
+    });
+
+    assert.equal(result.canonicalService, null);
+    assert.equal(result.needsChooser, true);
+  });
+
   it('D. an explicit Work Profile origin wins over the skill list', () => {
     const result = resolveInitialClassification({
       originSkill: 'Sewing',
@@ -56,6 +76,29 @@ describe('classification source priority', () => {
     assert.equal(result.canonicalService, 'Sewing');
     assert.equal(result.source, 'profile-origin');
     assert.equal(result.needsChooser, false);
+  });
+
+  it('passes the selected custom Work Profile wording to the editor for confirmation', () => {
+    const result = resolveInitialClassification({
+      originSkill: 'balloon decoration',
+      workProfileSkills: ['Baking'],
+      customWorkProfileSkills: ['Balloon decoration'],
+    });
+
+    assert.equal(result.customSkill, 'Balloon decoration');
+    assert.equal(result.canonicalService, null);
+    assert.equal(result.needsChooser, false);
+  });
+
+  it('does not assume arbitrary route text is a saved custom skill', () => {
+    const result = resolveInitialClassification({
+      originSkill: 'Unrecognised custom input',
+      workProfileSkills: [],
+      customWorkProfileSkills: ['Balloon decoration'],
+    });
+
+    assert.equal(result.customSkill, undefined);
+    assert.equal(result.needsChooser, true);
   });
 
   it('E. editing an existing listing keeps the stored classification', () => {

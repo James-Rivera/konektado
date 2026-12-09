@@ -39,14 +39,14 @@ import {
 import {
   getCategoryForMvpService,
   getDiscoveryGroupForService,
+  getStoredMvpServiceOption,
   OTHER_SERVICE_CATEGORY_VALUE,
-  type MvpServiceOption,
 } from '@/constants/service-taxonomy';
 import {
   buildListingClassification,
   checkBlockedServiceText,
-  getCanonicalWorkProfileSkills,
   MAX_CUSTOM_SERVICE_LENGTH,
+  normalizeSkillList,
   resolveInitialClassification,
   suggestServicesForText,
   type ClassificationSource,
@@ -164,11 +164,10 @@ export default function CreateServiceScreen() {
   // provenance line under "Listed under" so the resident can always see where
   // the classification came from and change it.
   const [classificationSource, setClassificationSource] = useState<ClassificationSource | null>(null);
-  const [workProfileSkills, setWorkProfileSkills] = useState<MvpServiceOption[]>([]);
+  const [workProfileSkills, setWorkProfileSkills] = useState<string[]>([]);
   const [skillChooserVisible, setSkillChooserVisible] = useState(false);
   const [customSheetVisible, setCustomSheetVisible] = useState(false);
   const [customServiceText, setCustomServiceText] = useState('');
-  const [customBlockedTerm, setCustomBlockedTerm] = useState<string | null>(null);
   // Only surfaced once the chooser would otherwise become a long chip wall.
   const [skillFilter, setSkillFilter] = useState('');
   const [barangayPickerVisible, setBarangayPickerVisible] = useState(false);
@@ -195,9 +194,10 @@ export default function CreateServiceScreen() {
   /** Display group for the "Listed under" line, e.g. "Baking · Food & Baking". */
   const discoveryGroup = getDiscoveryGroupForService(category);
   const classificationLabel = isCustomService ? customCategory.trim() : category;
+  const customServiceBlocked = checkBlockedServiceText(customServiceText).blocked;
   const customSuggestions = useMemo(
-    () => suggestServicesForText(customServiceText),
-    [customServiceText],
+    () => customServiceBlocked ? [] : suggestServicesForText(customServiceText),
+    [customServiceBlocked, customServiceText],
   );
   const visibleWorkProfileSkills = useMemo(() => {
     const needle = skillFilter.trim().toLowerCase();
@@ -250,13 +250,19 @@ export default function CreateServiceScreen() {
     scrollToRateRange();
   }, [scrollToRateRange]);
 
+  const openCustomService = useCallback((wording: string) => {
+    setCustomServiceText(wording);
+    setSkillChooserVisible(false);
+    setSkillFilter('');
+    setCustomSheetVisible(true);
+  }, []);
+
   /**
    * Seeds a NEW listing from the resident's Work Profile.
    *
    * Classification comes from `resolveInitialClassification`, which will
-   * preselect a sole skill but deliberately refuses to guess when the resident
-   * has several: multi-skilled residents get the chooser instead of a silent
-   * `offeredServices[0]` pick. Drafts and existing listings skip this entirely
+   * preselect a sole canonical skill. Custom skills use the same confirmation
+   * sheet as newly typed wording. Drafts and existing listings skip this entirely
    * so a stored classification is never re-inferred.
    */
   useEffect(() => {
@@ -269,20 +275,23 @@ export default function CreateServiceScreen() {
       const { work } = result.data;
       defaultsAppliedRef.current = true;
 
-      const canonicalSkills = getCanonicalWorkProfileSkills([
-        ...work.offeredServices,
-        ...work.customOfferedServices,
-      ]);
-      setWorkProfileSkills(canonicalSkills);
+      const { skills, customSkills } = normalizeSkillList({
+        skills: work.offeredServices,
+        customSkills: work.customOfferedServices,
+      });
+      setWorkProfileSkills([...skills, ...customSkills]);
 
       const resolved = resolveInitialClassification({
+        customWorkProfileSkills: customSkills,
         originSkill,
-        workProfileSkills: canonicalSkills,
+        workProfileSkills: skills,
       });
 
       if (resolved.canonicalService) {
         setCategory((current) => current || resolved.canonicalService || current);
         setClassificationSource(resolved.source);
+      } else if (resolved.customSkill) {
+        openCustomService(resolved.customSkill);
       } else if (resolved.needsChooser) {
         setSkillChooserVisible(true);
       }
@@ -298,7 +307,7 @@ export default function CreateServiceScreen() {
     return () => {
       active = false;
     };
-  }, [initialDraftId, loading, originSkill, profile?.barangay, serviceId]);
+  }, [initialDraftId, loading, openCustomService, originSkill, profile?.barangay, serviceId]);
 
   useEffect(() => {
     if (!initialDraftId && !routeServiceId) return;
@@ -351,12 +360,7 @@ export default function CreateServiceScreen() {
   };
 
   /** Opens the "Something else" sheet, seeded with any existing wording. */
-  const openCustomSheet = () => {
-    setCustomServiceText(customCategory);
-    setCustomBlockedTerm(null);
-    setSkillChooserVisible(false);
-    setCustomSheetVisible(true);
-  };
+  const openCustomSheet = () => openCustomService(customCategory);
 
   /**
    * Accepts a deterministic suggestion. The canonical service becomes the
@@ -364,6 +368,7 @@ export default function CreateServiceScreen() {
    * display and search, so "Birthday cakes" stays visible under Baking.
    */
   const acceptSuggestion = (suggestion: ServiceSuggestion) => {
+    if (customServiceBlocked) return;
     const wording = customServiceText.trim();
     setCategory(suggestion.service);
     setTags([]);
@@ -371,7 +376,6 @@ export default function CreateServiceScreen() {
       wording.toLowerCase() === suggestion.service.toLowerCase() ? '' : wording,
     );
     setClassificationSource('suggestion');
-    setCustomBlockedTerm(null);
     setCustomSheetVisible(false);
     setErrors((current) => ({ ...current, category: undefined, customCategory: undefined }));
   };
@@ -388,17 +392,12 @@ export default function CreateServiceScreen() {
       return;
     }
 
-    const blocked = checkBlockedServiceText(wording);
-    if (blocked.blocked) {
-      setCustomBlockedTerm(blocked.matchedTerm);
-      return;
-    }
+    if (customServiceBlocked) return;
 
     setCategory(OTHER_SERVICE_CATEGORY_VALUE);
     setCustomCategory(wording);
     setTags([]);
     setClassificationSource('custom');
-    setCustomBlockedTerm(null);
     setCustomSheetVisible(false);
     setErrors((current) => ({ ...current, category: undefined, customCategory: undefined }));
   };
@@ -1009,7 +1008,12 @@ export default function CreateServiceScreen() {
                 accessibilityState={{ selected: category === skill }}
                 key={skill}
                 onPress={() => {
-                  selectCategory(skill, 'chooser');
+                  const canonical = getStoredMvpServiceOption(skill);
+                  if (!canonical) {
+                    openCustomService(skill);
+                    return;
+                  }
+                  selectCategory(canonical, 'chooser');
                   setSkillChooserVisible(false);
                   setSkillFilter('');
                 }}
@@ -1061,7 +1065,6 @@ export default function CreateServiceScreen() {
             maxLength={MAX_CUSTOM_SERVICE_LENGTH}
             onChangeText={(value) => {
               setCustomServiceText(value);
-              setCustomBlockedTerm(null);
               clearError('customCategory');
             }}
             placeholder="Example: Balloon decoration"
@@ -1070,7 +1073,7 @@ export default function CreateServiceScreen() {
             value={customServiceText}
           />
 
-          {customBlockedTerm ? (
+          {customServiceBlocked ? (
             <View style={styles.sheetNotice}>
               <MaterialIcons color={color.textMuted} name="info-outline" size={18} />
               <Text style={styles.sheetNoticeText}>
@@ -1080,7 +1083,7 @@ export default function CreateServiceScreen() {
             </View>
           ) : null}
 
-          {!customBlockedTerm && customSuggestions.length ? (
+          {customSuggestions.length ? (
             <View style={styles.group}>
               <Text style={styles.label}>Did you mean?</Text>
               <View style={styles.chipWrap}>

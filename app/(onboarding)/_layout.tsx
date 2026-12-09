@@ -1,8 +1,7 @@
 import { Redirect, Stack, useSegments } from 'expo-router';
 
-import { RecoveryScreen } from '@/components/recovery-screen';
+import { AccountLoadingScreen, RecoveryScreen } from '@/components/recovery-screen';
 import { useProfile } from '@/hooks/use-profile';
-import { AppSplashScreen } from '@/components/app-splash-screen';
 import { useProfileStatus } from '@/hooks/use-profile-status';
 import { OnboardingProvider } from './onboarding-context';
 
@@ -18,7 +17,7 @@ export default function OnboardingLayout() {
     (routeSegments[1] === 'verify' || routeSegments[1] === 'complete');
 
   if (status.loading) {
-    return <AppSplashScreen />;
+    return <AccountLoadingScreen label="Loading your setup…" />;
   }
 
   if (status.unavailable) return <RecoveryScreen retry={refresh} />;

@@ -80,10 +80,13 @@ describe('document choice', () => {
 
 describe('honest verification status', () => {
   it('never claims automated checks or instant approval after submission', () => {
-    const flow = readSource('components/verification/FigmaVerificationFlow.tsx');
-    assert.doesNotMatch(flow, /Checking for authenticity|Matching with selfie|Reading ID information/);
-    assert.match(flow, /Submitted for review/);
-    assert.match(flow, /Barangay review/);
+    const directory = 'components/verification';
+    for (const file of fs.readdirSync(directory).filter((name) => name.endsWith('.tsx'))) {
+      assert.doesNotMatch(readSource(path.join(directory, file)), /Checking for authenticity|Matching with selfie|Reading ID information/);
+    }
+    const status = readSource(path.join(directory, 'VerificationStatus.tsx'));
+    assert.match(status, /Submitted for review/);
+    assert.match(status, /Barangay review/);
   });
 
   it('does not pre-tick the terms consent', () => {

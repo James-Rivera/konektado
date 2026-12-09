@@ -45,6 +45,8 @@ export type ServiceSuggestion = {
 export type ResolvedClassification = {
   /** Null means the resident still has to choose or type something. */
   canonicalService: MvpServiceOption | null;
+  /** A selected custom skill still needs confirmation in the listing editor. */
+  customSkill?: string;
   source: ClassificationSource | null;
   /** True when the chooser must be shown before the listing editor. */
   needsChooser: boolean;
@@ -427,15 +429,17 @@ export function getCanonicalWorkProfileSkills(
  * Priority:
  *   1. an existing listing/draft value  - editing never re-infers
  *   2. an explicit Work Profile origin  - "Create listing" from a skill
- *   3. a sole Work Profile skill        - preselected, labelled, changeable
- *   4. several skills                   - chooser; never `skills[0]`
+ *   3. a sole canonical skill           - preselected, labelled, changeable
+ *   4. multiple skills or a custom skill - chooser; never guess a classification
  *   5. no usable skill                  - resident describes it in own words
  */
 export function resolveInitialClassification({
+  customWorkProfileSkills = [],
   originSkill,
   storedCategory,
   workProfileSkills,
 }: {
+  customWorkProfileSkills?: string[];
   originSkill?: string | null;
   storedCategory?: string | null;
   workProfileSkills: (string | null | undefined)[];
@@ -460,16 +464,21 @@ export function resolveInitialClassification({
     return { canonicalService: originCanonical, source: 'profile-origin', needsChooser: false };
   }
 
+  const normalizedOrigin = normalizeServiceText(originSkill);
+  const originCustom = customWorkProfileSkills.find(
+    (skill) => normalizedOrigin && normalizeServiceText(skill) === normalizedOrigin,
+  );
+  if (originCustom) {
+    return { canonicalService: null, customSkill: originCustom, source: null, needsChooser: false };
+  }
+
   const canonicalSkills = getCanonicalWorkProfileSkills(workProfileSkills);
+  if (customWorkProfileSkills.length || canonicalSkills.length > 1) {
+    return { canonicalService: null, source: null, needsChooser: true };
+  }
 
   if (canonicalSkills.length === 1) {
     return { canonicalService: canonicalSkills[0], source: 'single-skill', needsChooser: false };
-  }
-
-  if (canonicalSkills.length > 1) {
-    // Deliberately no `canonicalSkills[0]` fallback: silently picking the
-    // first skill is how multi-skilled residents got misclassified before.
-    return { canonicalService: null, source: null, needsChooser: true };
   }
 
   return { canonicalService: null, source: null, needsChooser: false };

@@ -37,6 +37,7 @@ import {
 import { getProfileCompletionDestination } from '@/services/profile-completion-actions';
 import { getMyProfileCompletion } from '@/services/profile-completion.service';
 import { listClientReviews, listWorkerReviews } from '@/services/review.service';
+import { normalizeSkillList } from '@/services/service-classification';
 import { listMyServices } from '@/services/service-profile.service';
 import { listWorkerHistory } from '@/services/worker-profile.service';
 import type {
@@ -62,6 +63,10 @@ export default function ProfileScreen() {
   const [mode, setMode] = useState<ProfileMode>('work');
   const { profile, loading: profileLoading, preferences, version } = useProfile();
   const [completion, setCompletion] = useState<ProfileCompletionStatus | null>(null);
+  const listingSkills = normalizeSkillList({
+    skills: completion?.work.offeredServices ?? [],
+    customSkills: completion?.work.customOfferedServices ?? [],
+  });
   const [dataLoading, setDataLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<JobSummary[]>([]);
@@ -314,7 +319,7 @@ export default function ProfileScreen() {
             This starts a new service listing. You can still change it before posting.
           </Text>
           <View style={styles.listingSkillRow}>
-            {(completion?.work.offeredServices ?? []).map((skill) => (
+            {[...listingSkills.skills, ...listingSkills.customSkills].map((skill) => (
               <Pressable
                 accessibilityRole="button"
                 key={skill}

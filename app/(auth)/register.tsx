@@ -278,7 +278,7 @@ export default function RegisterScreen() {
         />
       )}
 
-      <AccountFlowButton label="Continue" loading={loading} onPress={requestCode} />
+      <AccountFlowButton label="Continue" loading={loading} loadingLabel="Sending code…" onPress={requestCode} />
 
       {errorBlock}
 

@@ -1,5 +1,6 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -9,7 +10,7 @@ import { useFeedback } from '@/components/FeedbackProvider';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { color, radius, space, typography } from '@/constants/theme';
 import { getAdminReportDetail, getAdminReportPage, updateReportStatus, type ReportStatus, type ReportSummary } from '@/services/report.service';
-import { getReportPageRequest, prepareReportReview, REPORT_PAGE_SIZE, type ReportFilter, type ReportReviewDraft } from '@/utils/report-review';
+import { formatReportTimestamp, getReportEvidenceSenderLabel, getReportPageRequest, prepareReportReview, REPORT_PAGE_SIZE, type ReportFilter, type ReportReviewDraft } from '@/utils/report-review';
 
 const labels: Record<ReportFilter, string> = { open: 'Open', reviewing: 'Reviewing', received: 'Received', resolved: 'Resolved', dismissed: 'Dismissed' };
 const filters: ReportFilter[] = ['open', 'reviewing', 'received', 'resolved', 'dismissed'];
@@ -17,6 +18,7 @@ type Page = NonNullable<Awaited<ReturnType<typeof getAdminReportPage>>['data']>;
 
 export default function AdminReportsScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
   const params = useLocalSearchParams<{ reportId?: string | string[] }>();
   const linkedReportId = Array.isArray(params.reportId) ? params.reportId[0] : params.reportId;
   const { showSuccessToast } = useFeedback();
@@ -28,11 +30,12 @@ export default function AdminReportsScreen() {
   const [detail, setDetail] = useState<{ id: string; data: ReportSummary | null; error: string | null } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ReportReviewDraft | null>(null);
   const [consumedLink, setConsumedLink] = useState<string | undefined>();
   const [detailRefresh, setDetailRefresh] = useState(0);
   if (linkedReportId !== consumedLink) {
     setConsumedLink(linkedReportId);
-    if (linkedReportId) { setSelectedId(linkedReportId); setDetail(null); setSaveError(null); }
+    if (linkedReportId) { setSelectedId(linkedReportId); setDetail(null); setSaveError(null); setDraft(null); }
   }
   const pendingSave = useRef(false);
   const requestKey = `${filter}:${page}:${refreshVersion}`;
@@ -70,7 +73,13 @@ export default function AdminReportsScreen() {
   }, [selectedId, detailRefresh]);
 
   const currentDetail = detail?.id === selectedId ? detail : null;
-  const closeDetail = () => { if (!saving) { setSelectedId(null); setDetail(null); setSaveError(null); } };
+  const closeDetail = () => {
+    if (saving) return;
+    setSelectedId(null);
+    setDetail(null);
+    setSaveError(null);
+    setDraft(null);
+  };
   const save = async (report: ReportSummary, draft: ReportReviewDraft) => {
     if (pendingSave.current) return;
     const decision = prepareReportReview(draft);
@@ -86,6 +95,7 @@ export default function AdminReportsScreen() {
       }
       setSelectedId(null);
       setDetail(null);
+      setDraft(null);
       refresh();
       showSuccessToast('Complaint decision saved');
     } catch {
@@ -94,11 +104,15 @@ export default function AdminReportsScreen() {
   };
 
   const openSubject = (report: ReportSummary) => {
-    closeDetail();
-    if (report.targetType === 'conversation' && report.conversationId) router.push({ pathname: '/conversation/[conversationId]', params: { conversationId: report.conversationId } });
-    else if (report.targetType === 'job' && report.jobId) router.push({ pathname: '/job/[jobId]', params: { jobId: report.jobId, adminView: 'true' } });
-    else if (report.targetType === 'service' && report.serviceId) router.push({ pathname: '/services/[serviceId]', params: { serviceId: report.serviceId, adminView: 'true' } });
-    else if (report.reportedUserId) router.push('/admin/users');
+    if (report.targetType === 'conversation' && report.conversationId) {
+      router.push({ pathname: '/conversation/[conversationId]', params: { conversationId: report.conversationId } });
+    } else if (report.targetType === 'job' && report.jobId) {
+      router.push({ pathname: '/job/[jobId]', params: { jobId: report.jobId, adminView: '1' } });
+    } else if (report.targetType === 'service' && report.serviceId) {
+      router.push({ pathname: '/services/[serviceId]', params: { serviceId: report.serviceId, adminView: '1' } });
+    } else if (report.targetType === 'user' && report.reportedUserId) {
+      router.push({ pathname: '/admin/users/[userId]', params: { userId: report.reportedUserId } });
+    }
   };
 
   const rows = loading ? [] : result?.data?.reports ?? [];
@@ -115,7 +129,7 @@ export default function AdminReportsScreen() {
                   <AdminStatusBadge label={report.status} tone={tone(report.status)} />
                 </View>
                 <Text style={styles.body} numberOfLines={3}>{report.details || 'No additional details provided.'}</Text>
-                <AdminInfoRow icon="person-outline" label="Submitted by" value={report.reporterName ?? report.reporterId} />
+                <AdminInfoRow icon="person-outline" label="Submitted by" value={report.reporterName ?? 'Unknown resident'} />
                 <AdminInfoRow icon="category" label="Content" value={report.targetLabel} />
                 <PrimaryButton label="Open complaint" variant="outline" onPress={() => { setSaveError(null); setSelectedId(report.id); }} />
               </AdminListCard>
@@ -128,16 +142,18 @@ export default function AdminReportsScreen() {
           </View>
         ) : <AdminEmptyState title={`No ${labels[filter].toLowerCase()} reports`} description="Complaints in this queue will appear here." icon="flag" />}
       </AdminPanel>
-      <BottomSheet avoidKeyboard maxHeight="90%" visible={Boolean(selectedId)} onClose={closeDetail}>
+      <BottomSheet avoidKeyboard maxHeight="90%" visible={isFocused && Boolean(selectedId)} onClose={closeDetail}>
         {!currentDetail ? <AdminLoadingState label="Loading complaint evidence..." /> : currentDetail.error || !currentDetail.data ? <><AdminErrorState message={currentDetail.error ?? 'Complaint unavailable.'} onRetry={() => { setDetail(null); setDetailRefresh((value) => value + 1); }} /><PrimaryButton label="Close" variant="outline" onPress={closeDetail} /></> : (
-          <ReportEditor key={`${currentDetail.data.id}:${currentDetail.data.updatedAt}`} report={currentDetail.data} saving={saving} error={saveError} onClose={closeDetail} onOpenSubject={openSubject} onSave={save} />
+          <ReportEditor draft={draft} onDraftChange={setDraft} report={currentDetail.data} saving={saving} error={saveError} onClose={closeDetail} onOpenSubject={openSubject} onSave={save} />
         )}
       </BottomSheet>
     </AdminScreenShell>
   );
 }
 
-function ReportEditor({ report, saving, error, onClose, onOpenSubject, onSave }: {
+function ReportEditor({ draft, onDraftChange, report, saving, error, onClose, onOpenSubject, onSave }: {
+  draft: ReportReviewDraft | null;
+  onDraftChange: (draft: ReportReviewDraft) => void;
   report: ReportSummary;
   saving: boolean;
   error: string | null;
@@ -145,11 +161,22 @@ function ReportEditor({ report, saving, error, onClose, onOpenSubject, onSave }:
   onOpenSubject: (report: ReportSummary) => void;
   onSave: (report: ReportSummary, draft: ReportReviewDraft) => void;
 }) {
-  const [status, setStatus] = useState(report.status);
-  const [notes, setNotes] = useState(report.adminNotes ?? '');
-  const [outcome, setOutcome] = useState(report.resolutionMessage ?? '');
-  const [reviewAction, setReviewAction] = useState<ReportReviewDraft['reviewAction']>(null);
+  const reviewDraft: ReportReviewDraft = draft ?? {
+    status: report.status,
+    adminNotes: report.adminNotes ?? '',
+    resolutionMessage: report.resolutionMessage ?? '',
+    reviewAction: null,
+  };
+  const { status, adminNotes, resolutionMessage, reviewAction } = reviewDraft;
   const evidence = report.targetDetails;
+  const subjectLabels = {
+    conversation: report.conversationId && 'Open reported conversation',
+    job: report.jobId && 'Inspect reported job',
+    review: null,
+    service: report.serviceId && 'Inspect reported service',
+    user: report.reportedUserId && 'Open resident record',
+  };
+  const subjectLabel = subjectLabels[report.targetType];
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.editor} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
       <View style={styles.header}>
@@ -158,27 +185,38 @@ function ReportEditor({ report, saving, error, onClose, onOpenSubject, onSave }:
       </View>
       <Text style={styles.label}>Reason</Text><Text selectable style={styles.body}>{report.reason}</Text>
       <Text style={styles.label}>Full complaint</Text><Text selectable style={styles.body}>{report.details || 'No additional details provided.'}</Text>
-      <AdminInfoRow icon="person-outline" label="Submitted by" value={report.reporterName ?? report.reporterId} />
-      <AdminInfoRow icon="event" label="Submitted" value={new Date(report.createdAt).toLocaleString()} />
+      <AdminInfoRow icon="person-outline" label="Submitted by" value={report.reporterName ?? 'Unknown resident'} />
+      <AdminInfoRow icon="event" label="Submitted" value={formatReportTimestamp(report.createdAt)} />
       <Text style={styles.label}>Reported content</Text>
       <Text selectable style={styles.body}>{evidence?.title ?? report.targetLabel}</Text>
       {evidence?.rating !== undefined ? <Text style={styles.body}>Rating: {evidence.rating}/5 · {report.reviewHidden ? 'Hidden from public profiles' : 'Publicly visible'}</Text> : null}
       {evidence?.body ? <Text selectable style={styles.evidence}>{evidence.body}</Text> : null}
-      {evidence?.messages?.length ? <View style={styles.messages}><Text style={styles.caption}>Latest 50 messages in this reported conversation</Text>{evidence.messages.map((message) => <View key={message.id} style={styles.message}><Text style={styles.caption}>{message.senderId} · {new Date(message.createdAt).toLocaleString()}</Text><Text selectable style={styles.body}>{message.body || '[Image message — attachment not shown here]'}</Text></View>)}</View> : null}
+      {evidence?.messages?.length ? (
+        <View style={styles.messages}>
+          <Text style={styles.label}>Reported conversation</Text>
+          <Text style={styles.caption}>Up to 50 recent messages. Attachments are omitted from this summary.</Text>
+          {evidence.messages.map((message) => (
+            <View key={message.id} style={styles.message}>
+              <Text style={styles.label}>{getReportEvidenceSenderLabel(message)}</Text>
+              <Text style={styles.caption}>{formatReportTimestamp(message.createdAt)}</Text>
+              <Text selectable style={styles.body}>{message.body || 'Image message'}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
       {report.targetType === 'conversation' && !evidence?.messages?.length ? <Text style={styles.caption}>No message text available for this complaint.</Text> : null}
-      {report.targetType === 'conversation' && report.conversationId ? <PrimaryButton label="Open reported conversation" variant="outline" onPress={() => onOpenSubject(report)} disabled={saving} /> : null}
-      {report.targetType !== 'conversation' && report.targetType !== 'review' ? <PrimaryButton label={report.targetType === 'user' ? 'Open users directory' : 'Inspect reported content'} variant="outline" onPress={() => onOpenSubject(report)} disabled={saving} /> : null}
+      {subjectLabel ? <PrimaryButton label={subjectLabel} variant="outline" onPress={() => onOpenSubject(report)} disabled={saving} /> : null}
       <Text style={styles.label}>Internal investigation notes</Text>
       <Text style={styles.caption}>Only authorized barangay staff can read these notes. Explain any review visibility decision here.</Text>
-      <TextInput accessibilityLabel="Internal investigation notes" editable={!saving} multiline maxLength={5000} value={notes} onChangeText={setNotes} textAlignVertical="top" style={styles.input} placeholder="Evidence checked, action taken, and rationale" placeholderTextColor={color.textSubtle} />
+      <TextInput accessibilityLabel="Internal investigation notes" editable={!saving} multiline maxLength={5000} value={adminNotes} onChangeText={(value) => onDraftChange({ ...reviewDraft, adminNotes: value })} textAlignVertical="top" style={styles.input} placeholder="Evidence checked, action taken, and rationale" placeholderTextColor={color.textSubtle} />
       <Text style={styles.label}>Outcome for the reporter</Text>
       <Text style={styles.caption}>Shared with the reporter. Required when resolving or dismissing; keep private evidence and personal information out.</Text>
-      <TextInput accessibilityLabel="Outcome for the reporter" editable={!saving} multiline maxLength={2000} value={outcome} onChangeText={setOutcome} textAlignVertical="top" style={styles.input} placeholder="Explain the decision and any next steps" placeholderTextColor={color.textSubtle} />
+      <TextInput accessibilityLabel="Outcome for the reporter" editable={!saving} multiline maxLength={2000} value={resolutionMessage} onChangeText={(value) => onDraftChange({ ...reviewDraft, resolutionMessage: value })} textAlignVertical="top" style={styles.input} placeholder="Explain the decision and any next steps" placeholderTextColor={color.textSubtle} />
       <Text style={styles.label}>Status</Text>
-      <View style={styles.choices}>{(['open', 'reviewing', 'resolved', 'dismissed'] as ReportStatus[]).map((value) => <Choice key={value} label={labels[value]} selected={status === value} disabled={saving} onPress={() => setStatus(value)} />)}</View>
-      {report.reviewId ? <><Text style={styles.label}>Review visibility</Text><Text style={styles.caption}>Hiding removes this review from public text and rating summaries. Restoring makes it public again. Every decision is recorded.</Text><View style={styles.choices}><Choice label="Keep current visibility" selected={!reviewAction} disabled={saving} onPress={() => setReviewAction(null)} /><Choice label={report.reviewHidden ? 'Restore review' : 'Hide review'} selected={Boolean(reviewAction)} disabled={saving} onPress={() => setReviewAction(report.reviewHidden ? 'restore' : 'hide')} /></View></> : null}
+      <View style={styles.choices}>{(['open', 'reviewing', 'resolved', 'dismissed'] as ReportStatus[]).map((value) => <Choice key={value} label={labels[value]} selected={status === value} disabled={saving} onPress={() => onDraftChange({ ...reviewDraft, status: value })} />)}</View>
+      {report.reviewId ? <><Text style={styles.label}>Review visibility</Text><Text style={styles.caption}>Hiding removes this review from public text and rating summaries. Restoring makes it public again. Every decision is recorded.</Text><View style={styles.choices}><Choice label="Keep current visibility" selected={!reviewAction} disabled={saving} onPress={() => onDraftChange({ ...reviewDraft, reviewAction: null })} /><Choice label={report.reviewHidden ? 'Restore review' : 'Hide review'} selected={Boolean(reviewAction)} disabled={saving} onPress={() => onDraftChange({ ...reviewDraft, reviewAction: report.reviewHidden ? 'restore' : 'hide' })} /></View></> : null}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      <PrimaryButton label="Save decision" loading={saving} onPress={() => onSave(report, { status, adminNotes: notes, resolutionMessage: outcome, reviewAction })} />
+      <PrimaryButton label="Save decision" loading={saving} onPress={() => onSave(report, reviewDraft)} />
       <PrimaryButton label="Cancel" variant="ghost" disabled={saving} onPress={onClose} />
     </ScrollView>
   );

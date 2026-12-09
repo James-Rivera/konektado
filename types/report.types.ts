@@ -4,9 +4,16 @@ export type CreateReportInput = {
   reportedUserId?: string | null; jobId?: string | null; serviceId?: string | null;
   conversationId?: string | null; reviewId?: string | null; reason: string; details?: string | null;
 };
+export type ReportEvidenceMessage = {
+  id: string;
+  body: string;
+  createdAt: string;
+  senderName: string | null;
+  senderRole: 'Client' | 'Provider' | null;
+};
 export type ReportTargetDetails = {
   title: string; body: string | null; rating?: number;
-  messages?: { id: string; senderId: string; body: string; createdAt: string }[];
+  messages?: ReportEvidenceMessage[];
 };
 export type ReportSummary = {
   id: string; reporterId: string; reportedUserId: string | null; jobId: string | null;

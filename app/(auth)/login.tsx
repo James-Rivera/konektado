@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -25,6 +25,7 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
 
   // Seeded from the route param above, then kept in step if the param changes
   // (arriving here from register or forgot-password with a different address).
@@ -36,18 +37,23 @@ export default function LoginScreen() {
   }
 
   const onLogin = async () => {
-    if (loading) return;
+    if (submitting.current) return;
 
+    submitting.current = true;
     setLoading(true);
-    const usePhone = PHONE_AUTH_ENABLED && looksLikePhoneNumber(email);
-    const result = usePhone
-      ? await signInWithPhonePassword({ password, phone: email })
-      : await signInWithEmailPassword({ email, password });
-    setLoading(false);
-
-    if (result.error) {
+    try {
+      const usePhone = PHONE_AUTH_ENABLED && looksLikePhoneNumber(email);
+      const result = usePhone
+        ? await signInWithPhonePassword({ password, phone: email })
+        : await signInWithEmailPassword({ email, password });
+      // Leave progress on the form until the account guard selects its route.
+      if (!result.error) return;
       showAlert('Sign in failed', result.error);
+    } catch {
+      showAlert('Sign in failed', 'Check your connection and try again.');
     }
+    submitting.current = false;
+    setLoading(false);
   };
 
   const onForgotPassword = () => {
@@ -119,7 +125,7 @@ export default function LoginScreen() {
           </Pressable>
         </View>
 
-        <OnboardingButton label="Login" loading={loading} onPress={onLogin} style={styles.submitButton} />
+        <OnboardingButton label="Login" loading={loading} loadingLabel="Signing in…" onPress={onLogin} style={styles.submitButton} />
       </AuthShell>
     </>
   );

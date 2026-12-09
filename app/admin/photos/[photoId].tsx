@@ -163,21 +163,23 @@ export default function AdminPhotoReviewScreen() {
       <AdminPanel>
         <View style={styles.backRow}>
           <Pressable
+            accessibilityLabel="Go back"
             accessibilityRole="button"
             onPress={() => {
-              if (fromUserId) {
+              if (router.canGoBack()) {
+                router.back();
+              } else if (fromUserId) {
                 router.replace({
                   pathname: '/admin/users/[userId]',
                   params: { userId: fromUserId },
                 });
-                return;
+              } else {
+                router.replace('/admin/photos');
               }
-
-              router.replace('/admin/users');
             }}
             style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
             <MaterialIcons color={adminPalette.ink} name="arrow-back" size={20} />
-            <Text style={styles.backText}>{fromUserId ? 'User Review' : 'Users'}</Text>
+            <Text style={styles.backText}>Back</Text>
           </Pressable>
         </View>
 
