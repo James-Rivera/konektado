@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BottomSheet } from '@/components/BottomSheet';
 import { SearchRateRangeSlider } from '@/components/search/SearchRateRangeSlider';
 import { getPriceSliderMaximum, getRangeError, parsePriceAmount } from '@/services/pricing';
@@ -91,8 +91,8 @@ export const RateRangeInput = forwardRef<RateRangeInputHandle,RateRangeInputProp
         value={{ minimum: Number.isFinite(min) ? min ?? 0 : 0, maximum: Number.isFinite(max) ? max ?? sliderMaximum : sliderMaximum }}
         onChange={(low, high) => { onMinChange(String(Number(Math.max(1, low).toFixed(2)))); onMaxChange(String(Number(Math.max(1, high).toFixed(2)))); }} />
       <Pressable accessibilityRole="button" onPress={() => { setExactAttempted(false); setExactEntryVisible(true); }} style={styles.chip}><Text style={styles.chipTextActive}>Enter exact amounts</Text></Pressable>
-      <BottomSheet onShow={() => (min !== null && max !== null && max < min ? maximumRef : minimumRef).current?.focus()} visible={exactEntryVisible} onClose={() => setExactEntryVisible(false)} maxHeight="80%">
-      <KeyboardAvoidingView style={{ gap: space.md }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <BottomSheet keyboardAware onShow={() => (min !== null && max !== null && max < min ? maximumRef : minimumRef).current?.focus()} visible={exactEntryVisible} onClose={() => setExactEntryVisible(false)} maxHeight="94%">
+      <ScrollView style={styles.exactScroll} contentContainerStyle={styles.exactContent} keyboardShouldPersistTaps="handled">
       <Text style={styles.toggleTitle}>Exact amounts (PHP)</Text>
 
       <View style={styles.inputRow}>
@@ -129,8 +129,8 @@ export const RateRangeInput = forwardRef<RateRangeInputHandle,RateRangeInputProp
       </View>
 
       {exactError ? <Text nativeID="exact-price-error" accessibilityRole="alert" style={styles.error}>{exactError}</Text> : null}
+      </ScrollView>
       <Pressable accessibilityRole="button" onPress={confirmExact} style={styles.chip}><Text style={styles.chipTextActive}>Done</Text></Pressable>
-      </KeyboardAvoidingView>
       </BottomSheet>
 
       {showRateTypeOptions ? (
@@ -181,6 +181,12 @@ export const RateRangeInput = forwardRef<RateRangeInputHandle,RateRangeInputProp
 });
 
 const styles = StyleSheet.create({
+  exactScroll: {
+    flexShrink: 1,
+  },
+  exactContent: {
+    gap: space.md,
+  },
   container: {
     gap: space.sm,
   },

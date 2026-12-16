@@ -11,6 +11,7 @@ interface BottomSheetProps {
   visible: boolean;
   onShow?: () => void;
   avoidKeyboard?: boolean;
+  keyboardAware?: boolean;
 }
 
 /**
@@ -34,7 +35,7 @@ interface BottomSheetProps {
  * );
  * ```
  */
-export function BottomSheet({ children, maxHeight = '82%', onClose, visible, onShow, avoidKeyboard = false }: BottomSheetProps) {
+export function BottomSheet({ children, maxHeight = '82%', onClose, visible, onShow, avoidKeyboard = false, keyboardAware = false }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const [backdropOpacity] = useState(() => new Animated.Value(0));
   const [sheetTranslateY] = useState(() => new Animated.Value(500));
@@ -72,8 +73,8 @@ export function BottomSheet({ children, maxHeight = '82%', onClose, visible, onS
   }, [visible, backdropOpacity, sheetTranslateY]);
 
   return (
-    <Modal onShow={onShow} animationType="none" onRequestClose={onClose} statusBarTranslucent transparent visible={visible}>
-      <KeyboardAvoidingView enabled={avoidKeyboard} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.keyboardArea}>
+    <Modal onShow={onShow} animationType="none" onRequestClose={onClose} statusBarTranslucent={!keyboardAware || Platform.OS !== 'android'} transparent visible={visible}>
+      <KeyboardAvoidingView enabled={avoidKeyboard || (keyboardAware && Platform.OS === 'ios')} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.keyboardArea}>
       <Animated.View style={[styles.overlay, { opacity: backdropOpacity }]}>
         <Pressable accessibilityLabel="Close sheet" accessibilityRole="button" onPress={onClose} style={styles.backdrop} />
         <Animated.View

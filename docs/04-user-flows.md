@@ -197,7 +197,7 @@ Rules:
 
 1. Client opens Post.
 2. Client taps Create a post and chooses "I need help" from the Figma post-type sheet.
-3. Client chooses a Job Category and then a category-specific Service Needed, enters title, description, public approximate location, optional private location notes, optional context tags, budget minimum/maximum, rate type, optional negotiable flag, workers needed, preferred schedule, experience level, certification requirement, and listing options. Brand-new blank drafts may prefill common need and general scheduling preference from Hiring Profile defaults, but existing drafts and jobs stay authoritative.
+3. Client chooses one of the eight Explore groups and then a Service Needed from that group. The selected service determines the existing stored category. The client enters title, description, public approximate location, optional private location notes, optional context tags, budget minimum/maximum, rate type, optional negotiable flag, workers needed, preferred schedule, experience level, certification requirement, and listing options. Brand-new blank drafts may prefill common need and general scheduling preference from Hiring Profile defaults, but existing drafts and jobs stay authoritative.
 4. App validates Job Category, Service Needed, title, description, public location, numeric optional fields, and a valid required range where `budget_min > 0` and `budget_min <= budget_max`.
 5. After the first meaningful edit, the app creates or updates an owner-private `job_drafts` row through the shared debounced autosave path. It flushes any pending save before showing Preview.
 6. App shows the Figma Preview screen with safety reminders.

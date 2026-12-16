@@ -256,6 +256,7 @@ export default function ConversationDetailScreen() {
   );
   const isParticipant = canOpenProfile;
   const prompts = isJobConversation ? JOB_PROMPTS : SERVICE_PROMPTS;
+  const showPrompts = !isJobConversation || conversation?.clientId !== profile?.id;
 
   const { failed: avatarFailed, onImageError: onAvatarError } = useImageFallback(avatarUrl);
 
@@ -525,11 +526,14 @@ export default function ConversationDetailScreen() {
           {(conversation.messages as ThreadMessage[]).map((message, index, messages) => {
             const previousMessage = messages[index - 1];
             const nextMessage = messages[index + 1];
+            const sender = isParticipant && message.senderId === other?.id ? other : null;
 
             return (
               <View key={message.id}>
               {!isParticipant ? <Text style={styles.threadStatus}>{message.senderId === conversation.clientId ? 'Client' : 'Provider'}</Text> : null}
               <MessageBubble
+                 avatarInitials={isParticipant ? getInitials(sender?.fullName ?? 'Resident') || 'R' : 'K'}
+                 avatarUrl={sender && !avatarFailed ? avatarUrl : null}
                 currentUserId={isParticipant ? profile?.id : conversation.clientId}
                 key={message.id}
                 message={message}
@@ -540,6 +544,7 @@ export default function ConversationDetailScreen() {
                     : undefined
                 }
                 onOpenImage={setOpenImageUrl}
+                 onAvatarError={onAvatarError}
                 onToggleTime={() =>
                   setVisibleTimestampId((current) => (current === message.id ? null : message.id))
                 }
@@ -564,7 +569,7 @@ export default function ConversationDetailScreen() {
               </Pressable>
             </View>
           ) : null}
-          <ScrollView
+          {showPrompts ? <ScrollView
             contentContainerStyle={styles.promptRow}
             horizontal
             showsHorizontalScrollIndicator={false}>
@@ -578,7 +583,7 @@ export default function ConversationDetailScreen() {
               </Pressable>
             ))}
             <MaterialIcons color={color.verificationBlue} name="chevron-right" size={24} />
-          </ScrollView>
+          </ScrollView> : null}
 
           <View style={styles.composer}>
             <View style={styles.attachmentRow}>
@@ -841,20 +846,26 @@ function SmallActionButton({ label, onPress }: { label: string; onPress: () => v
 }
 
 function MessageBubble({
+  avatarInitials,
+  avatarUrl,
   currentUserId,
   message,
   nextMessage,
   onRetryFailed,
   onOpenImage,
+  onAvatarError,
   onToggleTime,
   previousMessage,
   showTime,
 }: {
+  avatarInitials: string;
+  avatarUrl: string | null;
   currentUserId?: string;
   message: ThreadMessage;
   nextMessage?: ThreadMessage;
   onRetryFailed?: () => void;
   onOpenImage: (url: string) => void;
+  onAvatarError: () => void;
   onToggleTime: () => void;
   previousMessage?: ThreadMessage;
   showTime: boolean;
@@ -873,7 +884,15 @@ function MessageBubble({
       ]}>
       {!mine ? (
         <View style={styles.avatarSlot}>
-          {showAvatar ? <View style={styles.bubbleAvatar}><Text style={styles.bubbleAvatarText}>K</Text></View> : null}
+          {showAvatar ? (
+            <View style={styles.bubbleAvatar}>
+              {avatarUrl ? (
+                <CachedRemoteImage onError={onAvatarError} style={styles.bubbleAvatarImage} uri={avatarUrl} />
+              ) : (
+                <Text style={styles.bubbleAvatarText}>{avatarInitials}</Text>
+              )}
+            </View>
+          ) : null}
         </View>
       ) : null}
       <View style={[styles.messageStack, mine && styles.messageStackMine]}>
@@ -948,6 +967,7 @@ function getContextSummary(conversation: ConversationDetail) {
         title: conversation.job.title,
         serviceNeeded: conversation.job.serviceNeeded,
         category: conversation.job.category,
+        preserveHelpRequest: true,
       }),
       subtitle: `Job by ${conversation.client?.fullName ?? 'Konektado resident'}`,
       meta: `${getMarketplaceLocation(conversation.job)} - ${conversation.job.scheduleText ?? 'Schedule to coordinate'} - ${budget}`,
@@ -1237,6 +1257,11 @@ const styles = StyleSheet.create({
     height: 27,
     justifyContent: 'center',
     width: 27,
+  },
+  bubbleAvatarImage: {
+    borderRadius: 14,
+    height: '100%',
+    width: '100%',
   },
   bubbleAvatarText: {
     color: color.text,

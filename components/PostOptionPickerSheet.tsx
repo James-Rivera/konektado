@@ -10,6 +10,7 @@ import { color, radius, space, typography } from '@/constants/theme';
 type PostOptionPickerSheetProps = {
   allOptions: string[];
   description: string;
+  keyboardAware?: boolean;
   popularLabel?: string;
   popularOptions?: string[];
   searchPlaceholder: string;
@@ -23,6 +24,7 @@ type PostOptionPickerSheetProps = {
 export function PostOptionPickerSheet({
   allOptions,
   description,
+  keyboardAware,
   popularLabel = 'Popular',
   popularOptions = [],
   searchPlaceholder,
@@ -59,7 +61,7 @@ export function PostOptionPickerSheet({
   };
 
   return (
-    <BottomSheet maxHeight="72%" onClose={onClose} visible={visible}>
+    <BottomSheet keyboardAware={keyboardAware} maxHeight={keyboardAware ? '94%' : '72%'} onClose={onClose} visible={visible}>
       <View style={styles.header}>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.description}>{description}</Text>
@@ -98,14 +100,18 @@ export function PostOptionPickerSheet({
         </View>
       ) : null}
 
-      <View style={styles.listHeader}>
-        <Text style={styles.sectionTitle}>All options</Text>
-      </View>
-      <Text style={styles.listHint}>Scroll to see more services.</Text>
+      {!query.trim() || !keyboardAware ? (
+        <>
+          <View style={styles.listHeader}>
+            <Text style={styles.sectionTitle}>All options</Text>
+          </View>
+          <Text style={styles.listHint}>Scroll to see more options.</Text>
+        </>
+      ) : null}
 
-      <View style={styles.listShell}>
+      <View style={[styles.listShell, keyboardAware && styles.shrinkableList]}>
         <ScrollView
-          style={styles.listScroll}
+          style={keyboardAware ? styles.shrinkableList : styles.listScroll}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator>
@@ -128,7 +134,7 @@ export function PostOptionPickerSheet({
           })}
           {!filteredOptions.length ? <Text style={styles.emptyText}>No matches found.</Text> : null}
         </ScrollView>
-        <View pointerEvents="none" style={styles.listFade} />
+        {keyboardAware ? null : <View pointerEvents="none" style={styles.listFade} />}
       </View>
     </BottomSheet>
   );
@@ -211,6 +217,10 @@ const styles = StyleSheet.create({
   },
   listScroll: {
     maxHeight: 170,
+  },
+  shrinkableList: {
+    flexShrink: 1,
+    minHeight: 0,
   },
   listContent: {
     paddingBottom: space.xl + 18,

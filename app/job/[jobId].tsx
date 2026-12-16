@@ -522,9 +522,12 @@ export default function JobDetailScreen() {
 
         {adminViewOnly ? null : (
           <View style={styles.actionBar}>
-            <Text style={styles.boundaryNote}>
-              Budget is for coordination. Payment and final agreement happen outside Konektado.
-            </Text>
+            <View style={styles.boundaryCallout}>
+              <MaterialIcons accessible={false} color={color.primary} name="info-outline" size={16} />
+              <Text style={styles.boundaryNote}>
+                Budget is for coordination. Payment and final agreement happen outside Konektado.
+              </Text>
+            </View>
             {messageCta.helper ? <Text style={styles.actionHelper}>{messageCta.helper}</Text> : null}
             <View style={styles.actionButtons}>
               {!isOwnJob ? (
@@ -715,7 +718,6 @@ function getJobMessageCta({
   if (isOwnJob) {
     return {
       disabled: true,
-      helper: 'You cannot message yourself from your own post.',
       label: 'This is your post',
       reason: 'own',
     };
@@ -1179,9 +1181,19 @@ const styles = StyleSheet.create({
     paddingTop: space.md,
     paddingBottom: space.xl,
   },
+  boundaryCallout: {
+    alignItems: 'flex-start',
+    backgroundColor: color.primarySoft,
+    borderRadius: radius.md,
+    flexDirection: 'row',
+    gap: space.xs,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+  },
   boundaryNote: {
     ...typography.caption,
     color: color.textMuted,
+    flex: 1,
   },
   actionHelper: {
     ...typography.caption,

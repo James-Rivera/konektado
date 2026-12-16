@@ -1308,6 +1308,7 @@ function mapJobToSearchItem(job: JobSummary): SearchJobItem {
       serviceNeeded: displayService || job.serviceNeeded,
       category: displayCategory,
       cue: job.serviceNeeded ? 'needHelpWith' : 'lookingFor',
+      preserveHelpRequest: true,
     }),
     subtitle: formatJobSubtitle(job),
     description: job.description || 'No description provided yet.',

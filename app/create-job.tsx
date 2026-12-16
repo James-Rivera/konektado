@@ -35,10 +35,16 @@ import { Skeleton } from '@/components/Skeleton';
 import {
   getContextTagsForCategory,
   getServicesForCategory,
-  JOB_CATEGORIES,
-  POPULAR_JOB_CATEGORIES,
 } from '@/constants/job-post-options';
-import { getCategoryForMvpService, getStoredMvpServiceOption } from '@/constants/service-taxonomy';
+import {
+  getCategoryForMvpService,
+  getDiscoveryGroupForService,
+  getServicesForDiscoveryGroup,
+  getStoredMvpServiceOption,
+  HOME_DISCOVERY_GROUPS,
+  MORE_SERVICES_GROUP,
+  type HomeDiscoveryGroupKey,
+} from '@/constants/service-taxonomy';
 import { color, radius, space, typography } from '@/constants/theme';
 import { useDraftAutosave } from '@/hooks/use-draft-autosave';
 import { useProfile } from '@/hooks/use-profile';
@@ -233,12 +239,12 @@ function parseScheduleText(value: string, structured?: JobSchedule | null): Pick
   return schedule ? { legacyScheduleText:'', jobDate:schedule.date, preferredTimeBlock:schedule.timePreference === 'exact' ? inferTimeBlockFromExactTime(schedule.exactTime ?? '') : schedule.timePreference, exactTimeNeeded:schedule.timePreference === 'exact', exactTime:schedule.exactTime ?? '', scheduleFlexibility:schedule.flexibility } : { legacyScheduleText:value, jobDate:'', preferredTimeBlock:'', exactTimeNeeded:false, exactTime:'', scheduleFlexibility:'flexible' };
 }
 
-function validateDraft(draft: JobDraft) {
+function validateDraft(draft: JobDraft, categoryLabel: string) {
   const errors: JobDraftErrors = {};
 
-  if (!draft.category.trim()) errors.category = 'Choose a job category.';
+  if (!categoryLabel) errors.category = 'Choose a job category.';
   if (!draft.serviceNeeded.trim()) {
-    errors.serviceNeeded = draft.category.trim()
+    errors.serviceNeeded = categoryLabel
       ? 'Choose the service needed.'
       : 'Choose a job category first, then choose the service needed.';
   }
@@ -412,6 +418,7 @@ export default function CreateJobScreen() {
   const [repairIssues, setRepairIssues] = useState<ListingIssue[]>([]);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [categoryPickerVisible, setCategoryPickerVisible] = useState(false);
+  const [pendingBrowseGroup, setPendingBrowseGroup] = useState<HomeDiscoveryGroupKey | null>(null);
   const [servicePickerVisible, setServicePickerVisible] = useState(false);
   const [barangayPickerVisible, setBarangayPickerVisible] = useState(false);
   const [moreOptionsVisible, setMoreOptionsVisible] = useState(false);
@@ -470,6 +477,7 @@ export default function CreateJobScreen() {
         if (result.error || !result.data) { setLoadError(result.error ?? 'Could not load your draft.'); return; }
         const restored = draftFromRecord(result.data);
         if (!restored) { setLoadError('Could not restore this draft.'); return; }
+        setPendingBrowseGroup(null);
         setDraft(restored);
         setDraftId(result.data.id); setRevision(result.data.revision);
         setJobId(result.data.sourceListingId ?? undefined);
@@ -556,7 +564,13 @@ export default function CreateJobScreen() {
     () => Array.from(new Set([...ADDITIONAL_DETAIL_OPTIONS, ...tagOptions])).filter((tag) => tag !== 'Flexible schedule'),
     [tagOptions],
   );
-  const serviceOptions = useMemo(() => getServicesForCategory(draft.category), [draft.category]);
+  const savedGroup = getDiscoveryGroupForService(draft.serviceNeeded);
+  const browseGroup = pendingBrowseGroup ?? (savedGroup === MORE_SERVICES_GROUP ? null : savedGroup);
+  const categoryLabel = browseGroup ?? draft.category;
+  const serviceOptions = useMemo(
+    () => browseGroup ? getServicesForDiscoveryGroup(browseGroup) : getServicesForCategory(draft.category),
+    [browseGroup, draft.category],
+  );
   const selectedDate = useMemo(
     () => parseDateValue(draft.jobDate) ?? getTodayAtStart(),
     [draft.jobDate],
@@ -633,14 +647,10 @@ export default function CreateJobScreen() {
 
 
   const selectCategory = (categoryName: string) => {
-    setHasUserEdits(true);
-    setDraft((current) => ({
-      ...current,
-      category: categoryName,
-      serviceNeeded: '',
-      tags: [],
-      photoUrls: current.photoUrls,
-    }));
+    const group = HOME_DISCOVERY_GROUPS.find((item) => item === categoryName);
+    if (!group || group === browseGroup) return;
+
+    setPendingBrowseGroup(group === savedGroup ? null : group);
     setErrors((current) => ({
       ...current,
       category: undefined,
@@ -648,8 +658,23 @@ export default function CreateJobScreen() {
     }));
   };
 
+  const selectService = (serviceNeeded: string) => {
+    const category = getCategoryForMvpService(serviceNeeded);
+    if (!category) return;
+
+    setPendingBrowseGroup(null);
+    setHasUserEdits(true);
+    setDraft((current) => ({
+      ...current,
+      category,
+      serviceNeeded,
+      tags: current.category === category ? current.tags : [],
+    }));
+    setErrors((current) => ({ ...current, category: undefined, serviceNeeded: undefined }));
+  };
+
   const openServicePicker = () => {
-    if (!draft.category) {
+    if (!categoryLabel) {
       showAlert('Service Needed', 'Choose a job category first.');
       return;
     }
@@ -718,7 +743,17 @@ export default function CreateJobScreen() {
     }));
   };
 
-  const errorNavigation = useFormErrorNavigation(scrollRef, { category:() => setCategoryPickerVisible(true), serviceNeeded:() => draft.category ? setServicePickerVisible(true) : setCategoryPickerVisible(true), scheduleText:() => setDatePickerVisible(true), locationText:() => setBarangayPickerVisible(true), workersNeeded:() => updateDraft('workersNeeded','1') });
+  const dateNeedsCorrection = !parseDateValue(draft.jobDate) || isPastDateValue(draft.jobDate);
+  const errorNavigation = useFormErrorNavigation(scrollRef, {
+    category: () => setCategoryPickerVisible(true),
+    serviceNeeded: () => categoryLabel ? setServicePickerVisible(true) : setCategoryPickerVisible(true),
+    scheduleText: () => {
+      if (dateNeedsCorrection) setDatePickerVisible(true);
+      else if (draft.exactTimeNeeded) setTimePickerVisible(true);
+    },
+    locationText: () => setBarangayPickerVisible(true),
+    workersNeeded: () => updateDraft('workersNeeded', '1'),
+  });
 
   const onNext = async () => {
     if (uploadingPhotos) {
@@ -727,7 +762,10 @@ export default function CreateJobScreen() {
     }
 
     const nextDraft = { ...draft, scheduleText: buildScheduleText(draft) };
-    const validation = validateDraft(nextDraft);
+    const validation = validateDraft(
+      pendingBrowseGroup ? { ...nextDraft, serviceNeeded: '' } : nextDraft,
+      categoryLabel,
+    );
     setErrors(validation);
 
     if (Object.keys(validation).length) { errorNavigation.focusFirstError(validation); return; }
@@ -879,8 +917,8 @@ export default function CreateJobScreen() {
                   errors.category && styles.inputErrorBorder,
                   pressed && styles.pressed,
                 ]}>
-                <Text style={[styles.selectText, !draft.category && styles.placeholderText]} numberOfLines={1}>
-                  {draft.category || 'Choose a category'}
+                <Text style={[styles.selectText, !categoryLabel && styles.placeholderText]} numberOfLines={1}>
+                  {categoryLabel || 'Choose a category'}
                 </Text>
                 <MaterialIcons color={color.verificationBlue} name="keyboard-arrow-down" size={24} />
               </Pressable>
@@ -891,27 +929,27 @@ export default function CreateJobScreen() {
               <Text style={styles.label}>Service needed</Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ disabled: !draft.category }}
+                accessibilityState={{ disabled: !categoryLabel }}
                 ref={errorNavigation.register('serviceNeeded')}
                 accessibilityLabel="Service needed" accessibilityHint={errors.serviceNeeded}
                 onPress={openServicePicker}
                 style={({ pressed }) => [
                   styles.selectBox,
-                  !draft.category && styles.selectBoxDisabled,
+                  !categoryLabel && styles.selectBoxDisabled,
                   errors.serviceNeeded && styles.inputErrorBorder,
-                  pressed && draft.category && styles.pressed,
+                  pressed && categoryLabel && styles.pressed,
                 ]}>
                 <Text
                   style={[
                     styles.selectText,
-                    !draft.serviceNeeded && styles.placeholderText,
-                    !draft.category && styles.disabledText,
+                    (pendingBrowseGroup || !draft.serviceNeeded) && styles.placeholderText,
+                    !categoryLabel && styles.disabledText,
                   ]}
                   numberOfLines={1}>
-                  {draft.serviceNeeded || 'Choose the service needed'}
+                  {(!pendingBrowseGroup && draft.serviceNeeded) || 'Choose the service needed'}
                 </Text>
                 <MaterialIcons
-                  color={draft.category ? color.verificationBlue : '#AFAFAF'}
+                  color={categoryLabel ? color.verificationBlue : '#AFAFAF'}
                   name="keyboard-arrow-down"
                   size={24}
                 />
@@ -1006,7 +1044,10 @@ export default function CreateJobScreen() {
               ) : null}
             </View>
 
-            <View style={styles.group}>
+            <View
+              collapsable={false}
+              ref={errorNavigation.register('scheduleText')}
+              style={styles.group}>
               <Text style={styles.label}>Time preference</Text>
               <ChipWrap
                 items={TIME_PREFERENCE_OPTIONS.map((option) => option.label)}
@@ -1160,25 +1201,26 @@ export default function CreateJobScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
       <PostOptionPickerSheet
-        allOptions={[...JOB_CATEGORIES]}
+        allOptions={[...HOME_DISCOVERY_GROUPS]}
         description="Pick the type of job you need"
+        keyboardAware
         onClose={() => setCategoryPickerVisible(false)}
         onSelect={selectCategory}
-        popularOptions={POPULAR_JOB_CATEGORIES}
         searchPlaceholder="Search Categories"
-        selectedValue={draft.category}
+        selectedValue={browseGroup}
         title="Choose job category"
         visible={categoryPickerVisible}
       />
       <PostOptionPickerSheet
         allOptions={serviceOptions}
-        description={`Choose the specific help for ${draft.category || 'this category'}`}
+        description={`Choose the specific help for ${categoryLabel || 'this category'}`}
+        keyboardAware
         onClose={() => setServicePickerVisible(false)}
-        onSelect={(value) => updateDraft('serviceNeeded', value)}
+        onSelect={selectService}
         popularLabel="Suggested"
         popularOptions={serviceOptions.slice(0, 2)}
         searchPlaceholder="Search Services"
-        selectedValue={draft.serviceNeeded}
+        selectedValue={pendingBrowseGroup ? null : draft.serviceNeeded}
         title="Service needed"
         visible={servicePickerVisible}
       />

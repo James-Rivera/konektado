@@ -569,8 +569,7 @@ function WorkProfileContent({
           <>
             <ProfilePillRow values={skillLabels} />
             <Text style={styles.sectionNote}>
-              Skills are provided by the resident. They say what you can do, not what you are
-              offering right now.
+              Skills show what you can do. Create a listing to offer a service.
             </Text>
             <Pressable
               accessibilityLabel="Create a listing from one of your skills"

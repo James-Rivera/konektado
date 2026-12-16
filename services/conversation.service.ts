@@ -610,36 +610,31 @@ export async function startJobConversation({
   const existing = await findJobConversation(jobId, user.data);
   if (existing.error) return { data: null, error: existing.error };
 
-  let conversationId = existing.data?.id ?? null;
+  if (existing.data) return getConversation(existing.data.id);
 
-  if (!conversationId) {
-    const { data, error } = await supabase
-      .from('conversations')
-      .insert({
-        job_id: jobId,
-        client_id: job.data.clientId,
-        provider_id: user.data,
-        started_by: user.data,
-        status: 'active',
-      })
-      .select(CONVERSATION_COLUMNS)
-      .single<ConversationRow>();
+  const { data, error } = await supabase
+    .from('conversations')
+    .insert({
+      job_id: jobId,
+      client_id: job.data.clientId,
+      provider_id: user.data,
+      started_by: user.data,
+      status: 'active',
+    })
+    .select(CONVERSATION_COLUMNS)
+    .single<ConversationRow>();
 
-    if (error) {
-      if (error.code !== '23505') {
-        return { data: null, error: error.message };
-      }
+  if (error) {
+    if (error.code !== '23505') return { data: null, error: error.message };
 
-      const concurrent = await findJobConversation(jobId, user.data);
-      if (concurrent.error || !concurrent.data) {
-        return { data: null, error: concurrent.error ?? 'Could not open this conversation.' };
-      }
-      conversationId = concurrent.data.id;
-    } else {
-      conversationId = data.id;
+    const concurrent = await findJobConversation(jobId, user.data);
+    if (concurrent.error || !concurrent.data) {
+      return { data: null, error: concurrent.error ?? 'Could not open this conversation.' };
     }
+    return getConversation(concurrent.data.id);
   }
 
+  const conversationId = data.id;
   if (compactText(message)) {
     const sent = await sendMessage({ conversationId, body: message ?? '' });
     if (sent.error) return { data: null, error: sent.error };
@@ -675,40 +670,31 @@ export async function startServiceConversation({
   const existing = await findServiceConversation(serviceId, user.data, service.data.providerId);
   if (existing.error) return { data: null, error: existing.error };
 
-  let conversationId = existing.data?.id ?? null;
+  if (existing.data) return getConversation(existing.data.id);
 
-  if (!conversationId) {
-    const { data, error } = await supabase
-      .from('conversations')
-      .insert({
-        service_id: serviceId,
-        client_id: user.data,
-        provider_id: service.data.providerId,
-        started_by: user.data,
-        status: 'active',
-      })
-      .select(CONVERSATION_COLUMNS)
-      .single<ConversationRow>();
+  const { data, error } = await supabase
+    .from('conversations')
+    .insert({
+      service_id: serviceId,
+      client_id: user.data,
+      provider_id: service.data.providerId,
+      started_by: user.data,
+      status: 'active',
+    })
+    .select(CONVERSATION_COLUMNS)
+    .single<ConversationRow>();
 
-    if (error) {
-      if (error.code !== '23505') {
-        return { data: null, error: error.message };
-      }
+  if (error) {
+    if (error.code !== '23505') return { data: null, error: error.message };
 
-      const concurrent = await findServiceConversation(
-        serviceId,
-        user.data,
-        service.data.providerId,
-      );
-      if (concurrent.error || !concurrent.data) {
-        return { data: null, error: concurrent.error ?? 'Could not open this conversation.' };
-      }
-      conversationId = concurrent.data.id;
-    } else {
-      conversationId = data.id;
+    const concurrent = await findServiceConversation(serviceId, user.data, service.data.providerId);
+    if (concurrent.error || !concurrent.data) {
+      return { data: null, error: concurrent.error ?? 'Could not open this conversation.' };
     }
+    return getConversation(concurrent.data.id);
   }
 
+  const conversationId = data.id;
   if (compactText(message)) {
     const sent = await sendMessage({ conversationId, body: message ?? '' });
     if (sent.error) return { data: null, error: sent.error };

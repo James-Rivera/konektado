@@ -513,13 +513,16 @@ export function formatJobPostTitle({
   serviceNeeded,
   category,
   cue = 'needHelpWith',
+  preserveHelpRequest = false,
 }: {
   title?: string | null;
   serviceNeeded?: string | null;
   category?: string | null;
   cue?: JobPostCue;
+  preserveHelpRequest?: boolean;
 }) {
   const subject = compactText(title) || compactText(serviceNeeded) || compactText(category) || 'local help';
+  if (preserveHelpRequest && /^need help\b/i.test(subject)) return subject;
   return formatPostTitleWithCue(jobCueText[cue], subject);
 }
 
